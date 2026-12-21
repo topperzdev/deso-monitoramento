@@ -156,7 +156,6 @@ async function fetchDetailedHistory(deviceId: string): Promise<SeriesPoint[]> {
         Accept: "application/json",
       },
       signal: AbortSignal.timeout(20000),
-      next: { revalidate: 300 },
     });
 
     if (!res.ok) return [];
