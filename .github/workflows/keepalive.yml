@@ -1,0 +1,37 @@
+name: Keepalive
+
+on:
+  schedule:
+    # Mensal (dia 1 às 04:23 UTC): mantém o repositório ativo para o cron não ser desabilitado.
+    - cron: "23 4 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  heartbeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Atualizar heartbeat
+        shell: bash
+        run: |
+          mkdir -p .github
+          printf 'keepalive %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > .github/heartbeat.txt
+          git add .github/heartbeat.txt
+          if git diff --cached --quiet -- .github/heartbeat.txt; then
+            echo "Heartbeat sem alterações; nada a commitar."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: keepalive $(date -u +%Y-%m-%d)"
+          git push
