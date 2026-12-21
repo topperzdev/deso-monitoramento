@@ -26,8 +26,18 @@ const TAGO_PUBLIC_TOKEN = "80e303cc-6543-4b86-98c6-e89d6453ce01";
 const envText = (value) => (typeof value === "string" ? value.trim() : "");
 const DRY_RUN = ["1", "true", "yes"].includes(envText(process.env.DRY_RUN).toLowerCase());
 
-const SUPABASE_URL = (envText(process.env.SUPABASE_URL) || envText(process.env.NEXT_PUBLIC_SUPABASE_URL))
-  .replace(/\/+$/, "");
+// Aceita Project URL (https://<ref>.supabase.co) ou a Data API URL
+// (https://<ref>.supabase.co/rest/v1); o script sempre acrescenta /rest/v1.
+function normalizeSupabaseUrl(value) {
+  return envText(value)
+    .replace(/\/+$/, "")
+    .replace(/\/rest\/v1$/i, "")
+    .replace(/\/+$/, "");
+}
+
+const SUPABASE_URL = normalizeSupabaseUrl(
+  envText(process.env.SUPABASE_URL) || envText(process.env.NEXT_PUBLIC_SUPABASE_URL),
+);
 const SERVICE_KEY = envText(process.env.SUPABASE_SERVICE_ROLE_KEY) || envText(process.env.SUPABASE_SECRET_KEY);
 const TAGO_TOKEN = envText(process.env.TAGO_TOKEN) || TAGO_PUBLIC_TOKEN;
 
