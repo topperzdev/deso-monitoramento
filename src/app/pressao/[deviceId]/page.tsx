@@ -4,9 +4,11 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { DeviceNav } from "@/components/DeviceNav";
+import { MapaContextCard } from "@/components/MapaContextCard";
 import { PressureChart } from "@/components/PressureChart";
 import { SetupNotice } from "@/components/SetupNotice";
 import { loadPressureDetail } from "@/lib/data";
+import { loadPressureMapaContext } from "@/lib/mapa";
 import {
   comStatusInfo,
   formatDateTime,
@@ -74,6 +76,13 @@ export default async function PressureDetailPage({ params }: PageProps) {
     movingAvgSeries,
     seriesSourceLabel,
   } = result.data;
+
+  const mapaContext = await loadPressureMapaContext({
+    latitude: point.latitude,
+    longitude: point.longitude,
+    ref: point.ref,
+  });
+  const hasValidCoordinates = point.latitude !== null && point.longitude !== null;
 
   const now = new Date();
   const state = pressureStateInfo(point.pressure_state);
@@ -244,6 +253,14 @@ export default async function PressureDetailPage({ params }: PageProps) {
           sourceLabel={seriesSourceLabel}
           emptyMessage="Sem média móvel de 24 h para exibir neste ponto."
           footnote="Média móvel das leituras de pressão nas últimas 24 horas (mca). Quando o widget oficial não responde, a média é calculada a partir da série de pressão. Horários em America/Sao_Paulo."
+        />
+      </div>
+
+      <div className="mt-5">
+        <MapaContextCard
+          context={mapaContext}
+          hasCoordinates={hasValidCoordinates}
+          subject="ponto de pressão"
         />
       </div>
 

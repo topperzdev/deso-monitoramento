@@ -2,6 +2,9 @@ export type GeoStatus = "ok" | "adjusted" | "missing";
 export type CommLevel = "ok" | "warn" | "off";
 export type IngestStatus = "ok" | "partial" | "error";
 
+/** Tipos de ponto hídrico do Mapa Hídrico de Sergipe (tabela water_points). */
+export type WaterPointType = "ETA" | "UD" | "CAPTACAO_SUPERFICIAL" | "CAPTACAO_SUBTERRANEA";
+
 export interface DeviceRow {
   device_id: string;
   device_name: string | null;
@@ -105,6 +108,144 @@ export type LoadResult<T> =
   | { ok: false; reason: "missing-env" | "error"; message: string };
 
 // ---------------------------------------------------------------------------
+// Mapa Hídrico de Sergipe (segundo Supabase, leitura pública no servidor)
+// ---------------------------------------------------------------------------
+
+export interface MapaMunicipalityRow {
+  id: string;
+  name: string;
+  slug: string | null;
+}
+
+export interface MapaWaterPointRow {
+  id: string;
+  municipality_id: string | null;
+  name: string;
+  code: string | null;
+  type: WaterPointType;
+  status: string | null;
+  longitude: number | null;
+  latitude: number | null;
+  /** Vazão informada (m³/h); esparsa no banco. */
+  flow_rate_m3h: number | null;
+  /** Capacidade de projeto (m³/h); usada como vazão nominal quando não há vazão informada. */
+  design_capacity_m3h: number | null;
+}
+
+export interface MapaData {
+  municipalities: MapaMunicipalityRow[];
+  waterPoints: MapaWaterPointRow[];
+}
+
+export type WaterPointFlowSource = "flow" | "design";
+
+/** Ponto hídrico já pronto para a camada do /mapa (somente com coordenadas válidas). */
+export interface MapWaterPoint {
+  id: string;
+  name: string;
+  code: string;
+  type: WaterPointType;
+  typeLabel: string;
+  status: string;
+  latitude: number;
+  longitude: number;
+  municipalityId: string | null;
+  municipalityName: string | null;
+  /** Vazão nominal formatada (flow_rate_m3h ou, na falta, design_capacity_m3h). */
+  flowLabel: string | null;
+}
+
+/** Contexto do Mapa Hídrico para a página de um medidor ou ponto de pressão. */
+export interface MapaContextWaterPoint {
+  id: string;
+  name: string;
+  code: string | null;
+  type: WaterPointType;
+  typeLabel: string;
+  status: string | null;
+  distanceMeters: number;
+  /** flow_rate_m3h quando informado; senão design_capacity_m3h; senão null. */
+  flowNominalM3h: number | null;
+  flowNominalSource: WaterPointFlowSource | null;
+  /** true quando o tipo indicado no ref do medidor (ETA/UD) difere do tipo do ponto do Mapa. */
+  typeMismatch: boolean;
+}
+
+export interface MapaContext {
+  municipality: { id: string; name: string } | null;
+  waterPoint: MapaContextWaterPoint | null;
+  /** false quando MAPA_SUPABASE_* não está configurado ou a consulta ao Mapa Hídrico falhou. */
+  mapaAvailable: boolean;
+}
+
+// ----- Página /municipios (view models serializáveis para o componente cliente) -----
+
+export interface MunicipalityDeviceSummary {
+  device_id: string;
+  display_name: string;
+  ref: string;
+  comm: CommLevel;
+  comm_label: string;
+  comm_title: string;
+  last_com_label: string;
+  flow_lps_label: string;
+  flow_m3h_label: string;
+  href: string;
+}
+
+export interface MunicipalityPressureSummary {
+  device_id: string;
+  name: string;
+  ref: string;
+  pressure_label: string;
+  pressure_state_label: string;
+  marker_color: string;
+  com_status_label: string;
+  href: string;
+}
+
+export interface MunicipalityWaterPointSummary {
+  id: string;
+  name: string;
+  code: string;
+  type: WaterPointType;
+  typeLabel: string;
+  status: string;
+  /** Vazão nominal formatada (m³/h); null quando não informada. */
+  flowNominalLabel: string | null;
+  flowNominalSource: WaterPointFlowSource | null;
+  /** false quando o ponto do Mapa Hídrico não tem latitude/longitude válida. */
+  hasCoordinates: boolean;
+}
+
+export interface MunicipalityGroupSummary {
+  key: string;
+  municipalityId: string | null;
+  name: string;
+  mesorregiao: string | null;
+  microrregiao: string | null;
+  devices: MunicipalityDeviceSummary[];
+  pressures: MunicipalityPressureSummary[];
+  waterPoints: MunicipalityWaterPointSummary[];
+  commCounts: Record<CommLevel, number>;
+}
+
+export interface MunicipalityGroupsData {
+  groups: MunicipalityGroupSummary[];
+  mapaAvailable: boolean;
+  totalDevices: number;
+  totalPressures: number;
+  totalWaterPoints: number;
+  /** Pontos hídricos sem municipality_id (ou com id fora dos municípios de Sergipe). */
+  waterPointsWithoutMunicipality: number;
+  municipalitiesTotal: number;
+  municipalitiesWithDevices: number;
+  municipalitiesWithWaterPoints: number;
+  withoutMunicipalityDevices: number;
+  withoutMunicipalityPressures: number;
+}
+
+// ---------------------------------------------------------------------------
 // View models (dados já formatados no servidor quando aplicável)
 // ---------------------------------------------------------------------------
 
@@ -114,6 +255,8 @@ export interface MacroTableRow {
   display_name: string;
   ref: string;
   locality: string;
+  /** Município oficial (polígono IBGE) resolvido no servidor; fallback "Sem município". */
+  municipality: string;
   point_name: string;
   flow_lps: number | null;
   flow_m3h: number | null;
@@ -241,6 +384,8 @@ export interface MapPressurePoint {
 export interface MapData {
   devices: MapDevicePoint[];
   pressures: MapPressurePoint[];
+  /** Camada do Mapa Hídrico (ETA, UD e captações); vazia quando o Mapa Hídrico não está disponível. */
+  waterPoints: MapWaterPoint[];
 }
 
 export interface PressureSeriesPoint {

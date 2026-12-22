@@ -8,6 +8,7 @@ import {
   pressureStateInfo,
   truncateText,
 } from "./format";
+import { buildMapWaterPoints, loadMapaData } from "./mapa";
 import { getSupabaseClient } from "./supabase";
 import type {
   DeviceChartData,
@@ -905,7 +906,7 @@ export async function loadMapData(): Promise<LoadResult<MapData>> {
   if (!supabase) return missingEnv();
 
   try {
-    const [devicesRes, pressuresRes] = await Promise.all([
+    const [devicesRes, pressuresRes, mapaResult] = await Promise.all([
       supabase
         .from("devices")
         .select(
@@ -916,6 +917,7 @@ export async function loadMapData(): Promise<LoadResult<MapData>> {
         .neq("geo_status", "missing")
         .order("device_name", { ascending: true }),
       supabase.from("pressure_points").select("*").order("name", { ascending: true }),
+      loadMapaData(),
     ]);
 
     if (devicesRes.error) throw new Error(devicesRes.error.message);
@@ -971,7 +973,10 @@ export async function loadMapData(): Promise<LoadResult<MapData>> {
       });
     }
 
-    return { ok: true, data: { devices, pressures } };
+    // Camada do Mapa Hídrico: degrada para vazia quando o Mapa não está configurado ou falha.
+    const waterPoints = buildMapWaterPoints(mapaResult.ok ? mapaResult.data : null);
+
+    return { ok: true, data: { devices, pressures, waterPoints } };
   } catch (error) {
     return errorResult(error);
   }

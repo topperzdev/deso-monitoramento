@@ -10,6 +10,7 @@ type FilterValue = "all" | CommLevel;
 type SortKey =
   | "name"
   | "locality"
+  | "municipality"
   | "ref"
   | "m3h"
   | "lps"
@@ -20,6 +21,7 @@ type SortDir = "asc" | "desc";
 type ColumnKey =
   | "name"
   | "locality"
+  | "municipality"
   | "ref"
   | "m3h"
   | "lps"
@@ -45,6 +47,7 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: "last_com", label: "Última comunicação" },
   { value: "name", label: "Nome - Device" },
   { value: "locality", label: "Localidade" },
+  { value: "municipality", label: "Município" },
   { value: "ref", label: "Referência" },
 ];
 
@@ -69,6 +72,7 @@ function createEmptyColumnFilters(): ColumnFilters {
   return {
     name: "",
     locality: "",
+    municipality: "",
     ref: "",
     m3h: "",
     lps: "",
@@ -124,11 +128,13 @@ function emptyLast(a: number | null, b: number | null, dir: SortDir): number {
 }
 
 function defaultDirFor(key: SortKey): SortDir {
-  return key === "name" || key === "locality" || key === "ref" ? "asc" : "desc";
+  return key === "name" || key === "locality" || key === "municipality" || key === "ref"
+    ? "asc"
+    : "desc";
 }
 
 function directionLabel(key: SortKey, dir: SortDir): string {
-  if (key === "name" || key === "locality" || key === "ref") {
+  if (key === "name" || key === "locality" || key === "municipality" || key === "ref") {
     return dir === "asc" ? "A → Z" : "Z → A";
   }
   if (key === "last_com") {
@@ -142,6 +148,7 @@ function buildColumnHaystack(row: MacroTableRow): Record<ColumnKey, string> {
   return {
     name: normalizeSearch([row.display_name, row.device_id].join(" ")),
     locality: normalizeSearch(row.locality),
+    municipality: normalizeSearch(row.municipality),
     ref: normalizeSearch(row.ref),
     m3h: normalizeSearch(`${row.flow_m3h_label} ${row.flow_m3h ?? ""}`),
     lps: normalizeSearch(`${row.flow_lps_label} ${row.flow_lps ?? ""}`),
@@ -243,6 +250,9 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
           break;
         case "locality":
           diff = collator.compare(a.locality, b.locality) * direction;
+          break;
+        case "municipality":
+          diff = collator.compare(a.municipality, b.municipality) * direction;
           break;
         case "ref":
           diff = collator.compare(a.ref, b.ref) * direction;
@@ -386,7 +396,7 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
 
           <div className="relative w-full lg:w-80">
             <label htmlFor="macro-search" className="sr-only">
-              Buscar medidor por ID, código, referência ou ponto
+              Buscar medidor por ID, código, referência, ponto ou município
             </label>
             <svg
               aria-hidden="true"
@@ -408,7 +418,7 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Buscar por ID, código, referência ou ponto…"
+              placeholder="Buscar por ID, código, referência, ponto ou município…"
               autoComplete="off"
               className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-9 text-sm text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-cyan-500 focus:bg-white focus:ring-2 focus:ring-cyan-500/20"
             />
@@ -559,11 +569,18 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1560px] border-collapse text-left text-sm">
+        <table className="w-full min-w-[1740px] border-collapse text-left text-sm">
           <thead className="bg-slate-50/80">
             <tr>
               {sortHeader("name", "Nome - Device", "left", "name", "Buscar por nome, código ou ponto")}
               {sortHeader("locality", "Localidade", "left", "locality", "Buscar por localidade")}
+              {sortHeader(
+                "municipality",
+                "Município",
+                "left",
+                "municipality",
+                "Buscar por município",
+              )}
               {sortHeader("ref", "Referência", "left", "ref", "Buscar por referência")}
               {sortHeader("m3h", "Vazão (m³/h)", "right", "m3h", "Buscar por vazão em m³/h")}
               {sortHeader("lps", "Vazão (l/s)", "right", "lps", "Buscar por vazão em l/s")}
@@ -589,7 +606,7 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
           <tbody>
             {visibleRows.length === 0 ? (
               <tr>
-                <td colSpan={10} className="px-4 py-14 text-center">
+                <td colSpan={11} className="px-4 py-14 text-center">
                   <p className="text-sm font-semibold text-slate-700">
                     {rows.length === 0
                       ? "Nenhum medidor encontrado no banco."
@@ -662,6 +679,17 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
                     <td className="px-4 py-3.5">
                       <span className="block max-w-[170px] text-xs font-medium leading-snug text-slate-700">
                         {row.locality}
+                      </span>
+                    </td>
+
+                    <td className="px-4 py-3.5">
+                      <span
+                        className={[
+                          "block max-w-[150px] text-xs font-medium leading-snug",
+                          row.municipality === "Sem município" ? "text-slate-400" : "text-slate-700",
+                        ].join(" ")}
+                      >
+                        {row.municipality}
                       </span>
                     </td>
 
@@ -762,10 +790,15 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
       <div className="space-y-1.5 border-t border-slate-100 bg-slate-50/60 px-4 py-3.5 text-xs leading-relaxed text-slate-500 sm:px-6">
         <p>
           <strong className="font-semibold text-slate-600">Filtros e ordenação:</strong> a busca geral
-          pesquisa em todas as colunas (ID, código, referência, ponto, device_id e localidade) e se
-          combina com o filtro de localidade, com os chips de situação e com a busca individual de
-          cada coluna. A ordenação inicial é da maior para a menor vazão (m³/h); clique nos títulos ou
-          use “Ordenar por” para mudar.
+          pesquisa em todas as colunas (ID, código, referência, ponto, device_id, localidade e
+          município) e se combina com o filtro de localidade, com os chips de situação e com a busca
+          individual de cada coluna. A ordenação inicial é da maior para a menor vazão (m³/h); clique
+          nos títulos ou use “Ordenar por” para mudar.
+        </p>
+        <p>
+          <strong className="font-semibold text-slate-600">Município:</strong> resolvido pelo polígono
+          oficial do IBGE (base do Mapa Hídrico de Sergipe) a partir das coordenadas em uso;
+          medidores sem coordenadas válidas aparecem como “Sem município”.
         </p>
         <p>
           <strong className="font-semibold text-slate-600">Como os valores são calculados:</strong>{" "}

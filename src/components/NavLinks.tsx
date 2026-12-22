@@ -59,6 +59,21 @@ const items: NavItem[] = [
     ),
   },
   {
+    href: "/municipios",
+    label: "Municípios",
+    isActive: (pathname) => pathname === "/municipios" || pathname.startsWith("/municipios/"),
+    icon: (
+      <svg {...ICON_PROPS}>
+        <path d="M4 21V8.5L12 4l8 4.5V21" />
+        <path d="M9 21v-5h6v5" />
+        <path d="M9 10.5h.01" />
+        <path d="M15 10.5h.01" />
+        <path d="M9 13.5h.01" />
+        <path d="M15 13.5h.01" />
+      </svg>
+    ),
+  },
+  {
     href: "/pressao",
     label: "Pressão",
     isActive: (pathname) => pathname === "/pressao" || pathname.startsWith("/pressao/"),

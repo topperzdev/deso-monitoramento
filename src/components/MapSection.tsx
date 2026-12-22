@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 
-import type { MapDevicePoint, MapPressurePoint } from "@/lib/types";
+import type { MapDevicePoint, MapPressurePoint, MapWaterPoint } from "@/lib/types";
 
 const MapView = dynamic(() => import("./MapView").then((mod) => mod.MapView), {
   ssr: false,
@@ -17,9 +17,11 @@ const MapView = dynamic(() => import("./MapView").then((mod) => mod.MapView), {
 export function MapSection({
   devices,
   pressures,
+  waterPoints,
 }: {
   devices: MapDevicePoint[];
   pressures: MapPressurePoint[];
+  waterPoints: MapWaterPoint[];
 }) {
-  return <MapView devices={devices} pressures={pressures} />;
+  return <MapView devices={devices} pressures={pressures} waterPoints={waterPoints} />;
 }

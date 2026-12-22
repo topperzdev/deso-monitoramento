@@ -1,8 +1,8 @@
 # Monitoramento Iguá · DESO
 
-MVP de monitoramento dos **macromedidores** e **pontos de pressão** do RUN Iguá (plataforma TagoIO) para a DESO. Um robô gratuito no GitHub Actions coleta os dados públicos a cada 5 minutos, grava no Supabase (Postgres) e um painel Next.js exibe visão geral, mapa, detalhe por medidor com gráfico de vazão e a página de pressão.
+MVP de monitoramento dos **macromedidores** e **pontos de pressão** do RUN Iguá (plataforma TagoIO) para a DESO. A coleta roda a cada 5 minutos no próprio Supabase — Edge Function `ingest-igua` agendada por `pg_cron` + `pg_net` —, com o workflow do GitHub Actions como fallback. Os dados ficam no Supabase (Postgres) e um painel Next.js exibe visão geral, gráficos, mapa, detalhe por medidor com gráfico de vazão e a página de pressão, além da visão integrada por município com o Mapa Hídrico.
 
-> **Custo: R$ 0.** GitHub Actions em repositório público + Supabase Free + Vercel Hobby. Não há autenticação nesta primeira versão: a leitura é pública e a escrita fica restrita à chave secreta usada apenas pelo robô.
+> **Custo: R$ 0.** Supabase Free (banco + Edge Functions + `pg_cron`) + Vercel Hobby; GitHub Actions em repositório público só como fallback. Não há autenticação nesta primeira versão: a leitura é pública e a escrita fica restrita à chave secreta usada apenas pelo robô.
 
 ---
 
@@ -17,30 +17,27 @@ MVP de monitoramento dos **macromedidores** e **pontos de pressão** do RUN Igu�
                                               │ HTTPS (token público do site)
                                               ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ GitHub Actions (repositório público)                                        │
+│ Supabase (Postgres)                                                         │
 │                                                                             │
-│  ingest.yml       cron */5 * * * *   → node scripts/ingest.mjs              │
-│  maintenance.yml  cron 17 3 * * *    → node scripts/cleanup.mjs             │
-│  keepalive.yml    cron 23 4 1 * *    → commit mensal em .github/heartbeat.txt│
+│  pg_cron */5 * * * *  → pg_net → Edge Function ingest-igua (Deno)           │
+│  ingest.yml (fallback)         → node scripts/ingest.mjs                    │
+│  maintenance.yml  cron 17 3 * * * → node scripts/cleanup.mjs                │
+│  keepalive.yml    cron 23 4 1 * * → commit mensal em .github/heartbeat.txt  │
+│                                                                             │
+│  devices · device_snapshots · pressure_points · pressure_snapshots          │
+│  goals · ingest_runs     RLS: leitura pública (anon/authenticated)          │
 └──────────────────────┬──────────────────────────────────────────────────────┘
-                       │ PostgREST + Secret key (Repository Secrets)
+                       │ leitura com Publishable/anon key
                        ▼
                        ┌──────────────────────────────────────────────┐
-                       │  Supabase (Postgres)                         │
-                       │  devices · device_snapshots                  │
-                       │  pressure_points · pressure_snapshots        │
-                       │  goals · ingest_runs                         │
-                       │  RLS: leitura pública (anon/authenticated)   │
-                       └──────────────────────┬───────────────────────┘
-                                              │ leitura com Publishable/anon key
-                                              ▼
-                       ┌──────────────────────────────────────────────┐
                        │  App Next.js (local ou Vercel)               │
-                       │  / · /medidor/[id] · /mapa · /pressao        │
+                       │  / · /medidor/[id] · /graficos · /mapa       │
+                       │  /municipios · /pressao                      │
                        └──────────────────────────────────────────────┘
 ```
 
-- **Robô** (`scripts/ingest.mjs`): Node 22 ESM **sem dependências externas** (só `fetch` nativo). Roda em ~10 s, sem `npm ci`. Busca os 170 macromedidores (obrigatório) e os 5 pontos de pressão (best-effort), normaliza e faz upsert em lote via PostgREST.
+- **Coleta primária** (`supabase/functions/ingest-igua/index.ts`): Edge Function em Deno chamada a cada 5 min por `pg_cron` + `pg_net`. Usa a mesma normalização do robô (`supabase/functions/_shared/normalize.mjs`, reexportada por `scripts/lib/normalize.mjs`) e grava via PostgREST com a chave secreta do próprio projeto. Exige o header `x-ingest-key` quando o secret `INGEST_KEY` está definido; `GET ?health=1` responde o diagnóstico.
+- **Robô de fallback** (`scripts/ingest.mjs`): Node 22 ESM **sem dependências externas** (só `fetch` nativo). Roda em ~10 s, sem `npm ci`. Busca os 170 macromedidores (obrigatório) e os 5 pontos de pressão (best-effort), normaliza e faz upsert em lote via PostgREST.
 - **Limpeza** (`scripts/cleanup.mjs`): apaga snapshots antigos uma vez por dia (30 dias para medidores, 90 dias para pressão e para o log de execuções).
 - **Keepalive**: o GitHub desativa workflows agendados após 60 dias sem atividade no repositório; um commit mensal em `.github/heartbeat.txt` mantém o cron ativo.
 - **App**: páginas dinâmicas no servidor (`dynamic = "force-dynamic"`). Sem variáveis de ambiente ou com o banco fora do ar, o app mostra um aviso de configuração amigável em vez de quebrar.
@@ -66,12 +63,18 @@ scripts/
 supabase/
   migrations/
     20261221000000_init.sql     # schema, RLS, policies e grants (idempotente)
+    20261222000000_ingest_cron.sql # pg_cron + pg_net agendando a Edge Function
+  functions/
+    ingest-igua/index.ts        # Edge Function de coleta (Deno)
+    _shared/normalize.mjs       # normalização canônica (compartilhada com scripts/)
 src/
   app/
     layout.tsx · globals.css · icon.svg
     page.tsx                    # visão geral (KPIs, banner de coleta, tabela)
-    medidor/[deviceId]/page.tsx # detalhe do medidor + gráfico + meta
-    mapa/page.tsx               # mapa Leaflet (OSM)
+    medidor/[deviceId]/page.tsx # detalhe do medidor + gráfico + meta + Mapa Hídrico
+    graficos/page.tsx           # gráficos de vazão e volume
+    mapa/page.tsx               # mapa Leaflet (OSM): medidores, pressão e pontos hídricos
+    municipios/page.tsx         # visão por município cruzando com o Mapa Hídrico
     pressao/page.tsx            # cartões dos pontos de pressão
     not-found.tsx · loading.tsx
   components/                   # SiteHeader, NavLinks, SiteFooter, SetupNotice,
@@ -114,15 +117,44 @@ No repositório do GitHub: **Settings → Secrets and variables → Actions → 
 
 Os segredos ficam criptografados nos **Repository Secrets** e não aparecem nos logs (os scripts nunca imprimem chaves). Se os secrets ainda não existirem, os workflows `ingest.yml` e `maintenance.yml` apenas emitem um aviso (`::warning::`) e pulam a coleta — ficam verdes, sem falhar.
 
+### Coleta primária: Edge Function + pg_cron (recomendado)
+
+O agendador `schedule` do GitHub Actions atrasa com frequência (às vezes por horas). Por isso a coleta principal roda dentro do próprio Supabase:
+
+- **Edge Function** `ingest-igua` (`supabase/functions/ingest-igua/index.ts`): mesma lógica de `scripts/ingest.mjs` (busca no TagoIO → normalização → upsert em `devices`, `device_snapshots`, `pressure_points`, `pressure_snapshots` → registro em `ingest_runs`). Usa os secrets padrão do projeto (`SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY`/`SUPABASE_SECRET_KEYS`), aceita `TAGO_TOKEN` opcional e exige `x-ingest-key` (secret `INGEST_KEY`) — sem ele, responde `401`. `GET ?health=1` mostra a configuração.
+- **Agendamento** (`supabase/migrations/20261222000000_ingest_cron.sql`): `pg_cron` dispara `*/5 * * * *` e `pg_net` faz `POST` em `https://<ref>.supabase.co/functions/v1/ingest-igua`, com o header lido do segredo `ingest_igua_key` no Vault.
+- **GitHub Actions** (`ingest.yml`): continua no repositório como **fallback** (push na `main`, execução manual e `schedule`).
+
+Implantação (feita no projeto `oozfdrlxthcsvuceoulw`):
+
+```bash
+npx supabase functions deploy ingest-igua --remote=oozfdrlxthcsvuceoulw --use-api --no-verify-jwt
+npx supabase secrets set INGEST_KEY=<chave> --remote=oozfdrlxthcsvuceoulw
+```
+
+```sql
+-- uma vez, no SQL Editor (troque <chave> pela mesma chave do secret INGEST_KEY)
+select vault.create_secret('<chave>', 'ingest_igua_key', 'Header x-ingest-key da Edge Function ingest-igua');
+```
+
+Depois execute `supabase/migrations/20261222000000_ingest_cron.sql` (idempotente). Para conferir: `select * from cron.job_run_details order by start_time desc limit 10;` e `select * from net._http_response order by created desc limit 10;`.
+
+Teste manual da função:
+
+```bash
+curl -X POST "https://oozfdrlxthcsvuceoulw.supabase.co/functions/v1/ingest-igua" \
+  -H "x-ingest-key: <chave>" -H "Content-Type: application/json" -d '{}'
+```
+
 ### Primeiro teste
 
 1. Abra **Actions → Ingest Iguá → Supabase → Run workflow** (branch `main`).
 2. Em ~10 s o log deve mostrar algo como `OK devices=170 snapshots=170 pressure=5 pressure_snapshots=5 snapshot_time=...`.
 3. No **Table Editor** do Supabase, confira: `devices` com 170 linhas, `device_snapshots` com 170, `pressure_points` com 5, `pressure_snapshots` com 5 e `ingest_runs` com 1 registro `ok`.
 4. Rode **Actions → Manutenção Iguá → Limpeza → Run workflow** para testar a limpeza (o log lista as tabelas e os cortes de retenção).
-5. Dali em diante o `ingest.yml` roda sozinho a cada 5 minutos (`*/5 * * * *`) e o `maintenance.yml` todos os dias às 03:17 UTC.
+5. Dali em diante a coleta principal roda a cada 5 minutos via `pg_cron` no Supabase (veja [Coleta primária](#coleta-primária-edge-function--pg_cron-recomendado)); o `ingest.yml` fica como fallback e o `maintenance.yml` roda todos os dias às 03:17 UTC.
 
-> O agendador do GitHub pode atrasar alguns minutos em horários de pico. O painel considera a coleta "atrasada" quando a última execução bem-sucedida tem mais de 20 minutos; o banner continua âmbar, mas os dados seguem disponíveis.
+> O agendador do GitHub pode atrasar horas em horários de pico — por isso a coleta principal não depende dele. O painel considera a coleta "atrasada" quando a última execução bem-sucedida tem mais de 20 minutos; o banner continua âmbar, mas os dados seguem disponíveis.
 
 ### Por que o repositório precisa ser público?
 
@@ -253,8 +285,10 @@ Base: `https://api.68ac6688846dfa2ec3a507a3.tagoio.net`, header `token: <TAGO_TO
 | Rota | Conteúdo |
 | --- | --- |
 | `/` | KPIs (medidores monitorados, comunicando ≤ 6 h, sem comunicação, pontos de pressão), banner da última coleta (status, horário relativo/absoluto, aviso se > 20 min ou nunca, erro truncado) e tabela de macromedidores com busca, filtro de situação, ordenação por coluna e clique para o detalhe |
-| `/medidor/[deviceId]` | Cabeçalho com código, referência, ponto, selos de comunicação/geo e link "Abrir no RUN Iguá"; cards de vazão (l/s e m³/h), pressão, consumo, última comunicação e último snapshot; card de meta; gráfico Recharts (l/s, tooltip com l/s + m³/h, linha de meta) e bloco lateral com coordenadas, links e metadados |
-| `/mapa` | Mapa Leaflet/OpenStreetMap centrado em Sergipe (`[-10.6, -37.3]`, zoom 8) com círculos para macromedidores e pontos de pressão coloridos por estado, popups e legenda sobreposta |
+| `/medidor/[deviceId]` | Cabeçalho com código, referência, ponto, selos de comunicação/geo e link "Abrir no RUN Iguá"; cards de vazão (l/s e m³/h), pressão, consumo, última comunicação e último snapshot; card de meta; gráfico Recharts (l/s, tooltip com l/s + m³/h, linha de meta), bloco lateral com coordenadas, links e metadados e o bloco **Localização no Mapa Hídrico** (município + ponto ETA/UD mais próximo em até 1,5 km) |
+| `/graficos` | Gráficos de vazão e volume por medidor |
+| `/mapa` | Mapa Leaflet/OpenStreetMap centrado em Sergipe (`[-10.6, -37.3]`, zoom 8) com círculos para macromedidores, pontos de pressão coloridos por estado e camada de pontos hídricos do Mapa Hídrico (ETA, UD, captações; toggles), popups e legenda sobreposta |
+| `/municipios` | Visão por município (polígonos IBGE locais) com medidores Iguá (vazão, comunicação), pontos de pressão e pontos hídricos do Mapa Hídrico agrupados, busca e filtros |
 | `/pressao` | Cartões dos 5 pontos de pressão: pressão atual, mínimo de alarme, selos de estado e comunicação, máx/mín/média de 7 dias, última comunicação e links para o RUN Iguá |
 
 Se as variáveis públicas não estiverem configuradas ou o banco falhar, todas as rotas de dados renderizam o componente `SetupNotice` com o passo a passo curto — o build de produção continua passando sem nenhuma variável de ambiente.
@@ -283,8 +317,11 @@ Se as variáveis públicas não estiverem configuradas ou o banco falhar, todas 
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | app (browser/servidor) | Publishable ou anon key; **nunca** a Secret key |
 | `SUPABASE_URL` | robô/limpeza | Project URL (fallback: `NEXT_PUBLIC_SUPABASE_URL`) |
 | `SUPABASE_SERVICE_ROLE_KEY` | robô/limpeza | Secret key ou service_role legada (fallback: `SUPABASE_SECRET_KEY`) |
-| `TAGO_TOKEN` | robô e app (servidor) | Opcional; padrão é o token público do site |
-| `DRY_RUN` | robô/limpeza | `1`/`true`/`yes` simula sem gravar |
+| `TAGO_TOKEN` | robô, Edge Function e app (servidor) | Opcional; padrão é o token público do site |
+| `INGEST_KEY` | Edge Function | Opcional; se definido, exige o header `x-ingest-key` igual (secret do projeto Supabase, não vai para o app) |
+| `MAPA_SUPABASE_URL` | app (servidor) | Opcional; Project URL do Supabase do Mapa Hídrico (leitura dos pontos hídricos e municípios) |
+| `MAPA_SUPABASE_ANON_KEY` | app (servidor) | Opcional; Publishable/anon key do Supabase do Mapa Hídrico |
+| `DRY_RUN` | robô/limpeza/Edge Function | `1`/`true`/`yes` simula sem gravar |
 | `RETENTION_DEVICE_DAYS` | limpeza | Padrão 30 |
 | `RETENTION_PRESSURE_DAYS` | limpeza | Padrão 90 |
 
@@ -293,7 +330,7 @@ Se as variáveis públicas não estiverem configuradas ou o banco falhar, todas 
 ## 9) Limitações e avisos
 
 - A fonte é pública e não oficial para integrações: endpoints do TagoIO, nomes de campos e o token público podem mudar sem aviso. Os scripts falham de forma explícita (`ingest_runs.status = 'error'` + exit code 1) e o banner do painel mostra o erro.
-- O cron do GitHub Actions não é pontual: atrasos de alguns minutos são normais e o histórico pode ter lacunas quando o runner atrasa ou uma execução falha.
+- A coleta principal é feita por `pg_cron` + `pg_net` dentro do Supabase (a cada 5 min). O cron do GitHub Actions não é pontual (atrasos de horas acontecem) e fica apenas como fallback; quando o projeto Supabase está pausado por inatividade, os dois caminhos falham.
 - O histórico detalhado do TagoIO cobre apenas os últimos dias (~3 dias, ~1 min) e não existe para todos os medidores; os snapshots próprios (5 min) são a fonte de longo prazo.
 - Este painel é um acompanhamento de leitura e **não substitui os sistemas oficiais da DESO**.
 - Sem autenticação por decisão de escopo. Para escrita, apenas o robô com a Secret key (nunca exposta no app).

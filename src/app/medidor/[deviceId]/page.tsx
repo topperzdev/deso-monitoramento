@@ -4,9 +4,11 @@ import type { ReactNode } from "react";
 
 import { DeviceNav } from "@/components/DeviceNav";
 import { FlowChart } from "@/components/FlowChart";
+import { MapaContextCard } from "@/components/MapaContextCard";
 import { SetupNotice } from "@/components/SetupNotice";
 import { VolumeChart } from "@/components/VolumeChart";
 import { loadDeviceDetail, parsePeriod, PERIOD_OPTIONS } from "@/lib/data";
+import { loadDeviceMapaContext } from "@/lib/mapa";
 import {
   commStatus,
   flowStatus,
@@ -145,6 +147,13 @@ export default async function DevicePage({ params, searchParams }: PageProps) {
   }
 
   const { device, goal, chart, metrics, hourlyVolume, hourlySource, devices } = result.data;
+  const mapaContext = await loadDeviceMapaContext({
+    latitude: device.latitude,
+    longitude: device.longitude,
+    ref: device.ref,
+  });
+  const hasValidCoordinates =
+    device.geo_status !== "missing" && device.latitude !== null && device.longitude !== null;
   const now = new Date();
 
   const deviceName = device.device_name?.trim() || "Sem código";
@@ -594,6 +603,12 @@ export default async function DevicePage({ params, searchParams }: PageProps) {
               </p>
             ) : null}
           </section>
+
+          <MapaContextCard
+            context={mapaContext}
+            hasCoordinates={hasValidCoordinates}
+            subject="medidor"
+          />
 
           <section
             aria-labelledby="device-links-title"
