@@ -7,14 +7,45 @@ import { useMemo, useState } from "react";
 import type { CommLevel, MacroTableRow } from "@/lib/types";
 
 type FilterValue = "all" | CommLevel;
-type SortKey = "name" | "lps" | "m3h" | "mean_lps" | "mean_volume" | "last_com";
+type SortKey =
+  | "name"
+  | "locality"
+  | "ref"
+  | "m3h"
+  | "lps"
+  | "mean_lps"
+  | "mean_volume"
+  | "last_com";
 type SortDir = "asc" | "desc";
+type ColumnKey =
+  | "name"
+  | "locality"
+  | "ref"
+  | "m3h"
+  | "lps"
+  | "mean_lps"
+  | "mean_volume"
+  | "last_com"
+  | "comm"
+  | "dashboard";
+type ColumnFilters = Record<ColumnKey, string>;
 
 const FILTERS: { value: FilterValue; label: string }[] = [
   { value: "all", label: "Todas" },
   { value: "ok", label: "Comunicando" },
   { value: "warn", label: "Atenção" },
   { value: "off", label: "Sem comunicação" },
+];
+
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: "m3h", label: "Vazão (m³/h)" },
+  { value: "lps", label: "Vazão (l/s)" },
+  { value: "mean_lps", label: "Média vazão 7d (l/s)" },
+  { value: "mean_volume", label: "Média volume diária 7d (m³)" },
+  { value: "last_com", label: "Última comunicação" },
+  { value: "name", label: "Nome - Device" },
+  { value: "locality", label: "Localidade" },
+  { value: "ref", label: "Referência" },
 ];
 
 const COMM_BADGE: Record<CommLevel, { badge: string; dot: string }> = {
@@ -33,6 +64,21 @@ const COMM_BADGE: Record<CommLevel, { badge: string; dot: string }> = {
 };
 
 const collator = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
+
+function createEmptyColumnFilters(): ColumnFilters {
+  return {
+    name: "",
+    locality: "",
+    ref: "",
+    m3h: "",
+    lps: "",
+    mean_lps: "",
+    mean_volume: "",
+    last_com: "",
+    comm: "",
+    dashboard: "",
+  };
+}
 
 function normalizeSearch(value: string): string {
   return value
@@ -77,12 +123,53 @@ function emptyLast(a: number | null, b: number | null, dir: SortDir): number {
   return dir === "asc" ? a - b : b - a;
 }
 
+function defaultDirFor(key: SortKey): SortDir {
+  return key === "name" || key === "locality" || key === "ref" ? "asc" : "desc";
+}
+
+function directionLabel(key: SortKey, dir: SortDir): string {
+  if (key === "name" || key === "locality" || key === "ref") {
+    return dir === "asc" ? "A → Z" : "Z → A";
+  }
+  if (key === "last_com") {
+    return dir === "desc" ? "Mais recente" : "Mais antiga";
+  }
+  return dir === "desc" ? "Maior → menor" : "Menor → maior";
+}
+
+/** Texto normalizado de cada coluna para a busca individual (TagoIO style). */
+function buildColumnHaystack(row: MacroTableRow): Record<ColumnKey, string> {
+  return {
+    name: normalizeSearch([row.display_name, row.device_id].join(" ")),
+    locality: normalizeSearch(row.locality),
+    ref: normalizeSearch(row.ref),
+    m3h: normalizeSearch(`${row.flow_m3h_label} ${row.flow_m3h ?? ""}`),
+    lps: normalizeSearch(`${row.flow_lps_label} ${row.flow_lps ?? ""}`),
+    mean_lps: normalizeSearch(`${row.mean_lps_label} ${row.mean_lps ?? ""}`),
+    mean_volume: normalizeSearch(`${row.mean_volume_label} ${row.mean_volume_m3 ?? ""}`),
+    last_com: normalizeSearch(
+      [
+        row.last_com_abs_label,
+        row.last_com_label,
+        row.comm_note ?? "",
+        row.last_com_title,
+      ].join(" "),
+    ),
+    comm: normalizeSearch(row.comm_label),
+    dashboard: normalizeSearch(row.dashboard_url ?? ""),
+  };
+}
+
 export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<FilterValue>("all");
-  const [sortKey, setSortKey] = useState<SortKey>("name");
-  const [sortDir, setSortDir] = useState<SortDir>("asc");
+  const [localityFilter, setLocalityFilter] = useState("all");
+  const [sortKey, setSortKey] = useState<SortKey>("m3h");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [columnFilters, setColumnFilters] = useState<ColumnFilters>(() =>
+    createEmptyColumnFilters(),
+  );
 
   const filterCounts = useMemo(() => {
     const counts: Record<FilterValue, number> = {
@@ -95,16 +182,46 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
     return counts;
   }, [rows]);
 
+  const localityOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      counts.set(row.locality, (counts.get(row.locality) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .map(([locality, count]) => ({ locality, count }))
+      .sort((a, b) => collator.compare(a.locality, b.locality));
+  }, [rows]);
+
   const visibleRows = useMemo(() => {
-    const tokens = tokenizeSearch(search);
+    const globalTokens = tokenizeSearch(search);
+    const activeColumnFilters = (Object.keys(columnFilters) as ColumnKey[])
+      .map((key) => ({
+        key,
+        tokens: normalizeSearch(columnFilters[key]).split(/\s+/).filter(Boolean),
+      }))
+      .filter((entry) => entry.tokens.length > 0);
 
     const filtered = rows.filter((row) => {
       if (filter !== "all" && row.comm !== filter) return false;
-      if (tokens.length === 0) return true;
-      const haystack = normalizeSearch(row.search);
-      return tokens.every((token) => haystack.includes(token));
+      if (localityFilter !== "all" && row.locality !== localityFilter) return false;
+
+      if (globalTokens.length > 0) {
+        const haystack = normalizeSearch(row.search);
+        if (!globalTokens.every((token) => haystack.includes(token))) return false;
+      }
+
+      if (activeColumnFilters.length > 0) {
+        const haystacks = buildColumnHaystack(row);
+        for (const { key, tokens } of activeColumnFilters) {
+          const haystack = haystacks[key];
+          if (!tokens.every((token) => haystack.includes(token))) return false;
+        }
+      }
+
+      return true;
     });
 
+    const direction = sortDir === "asc" ? 1 : -1;
     const sorted = [...filtered];
     sorted.sort((a, b) => {
       let diff = 0;
@@ -124,65 +241,128 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
         case "last_com":
           diff = emptyLast(a.last_com_ts, b.last_com_ts, sortDir);
           break;
+        case "locality":
+          diff = collator.compare(a.locality, b.locality) * direction;
+          break;
+        case "ref":
+          diff = collator.compare(a.ref, b.ref) * direction;
+          break;
         case "name":
         default:
-          diff = collator.compare(a.display_name, b.display_name) * (sortDir === "asc" ? 1 : -1);
+          diff = collator.compare(a.display_name, b.display_name) * direction;
           break;
       }
       if (diff !== 0) return diff;
-      return collator.compare(a.display_name, b.display_name);
+      const tie = collator.compare(a.display_name, b.display_name);
+      if (tie !== 0) return tie;
+      return a.device_id.localeCompare(b.device_id);
     });
 
     return sorted;
-  }, [rows, search, filter, sortKey, sortDir]);
+  }, [rows, search, filter, localityFilter, columnFilters, sortKey, sortDir]);
 
   function toggleSort(key: SortKey) {
     if (key === sortKey) {
       setSortDir((current) => (current === "asc" ? "desc" : "asc"));
     } else {
       setSortKey(key);
-      setSortDir("asc");
+      setSortDir(defaultDirFor(key));
     }
+  }
+
+  function toggleSortDirection() {
+    setSortDir((current) => (current === "asc" ? "desc" : "asc"));
+  }
+
+  function handleSortKeyChange(next: SortKey) {
+    setSortKey(next);
+    setSortDir(defaultDirFor(next));
+  }
+
+  function setColumnFilter(key: ColumnKey, value: string) {
+    setColumnFilters((current) => ({ ...current, [key]: value }));
   }
 
   function clearFilters() {
     setSearch("");
     setFilter("all");
+    setLocalityFilter("all");
+    setColumnFilters(createEmptyColumnFilters());
   }
 
-  function sortHeader(key: SortKey, label: string, align: "left" | "right", title?: string) {
+  const hasActiveFilters =
+    search.trim() !== "" ||
+    filter !== "all" ||
+    localityFilter !== "all" ||
+    Object.values(columnFilters).some((value) => value.trim() !== "");
+
+  const headerCellClass =
+    "whitespace-nowrap px-3 py-2.5 align-top text-[11px] font-semibold uppercase tracking-wider text-slate-500";
+
+  function columnSearchInput(filterKey: ColumnKey, filterLabel: string) {
+    return (
+      <input
+        type="search"
+        value={columnFilters[filterKey]}
+        onChange={(event) => setColumnFilter(filterKey, event.target.value)}
+        placeholder="Buscar"
+        aria-label={filterLabel}
+        autoComplete="off"
+        spellCheck={false}
+        className="mt-2 h-7 w-full min-w-0 rounded-md border border-slate-200 bg-white px-2 text-left text-[11px] font-normal normal-case tracking-normal text-slate-700 placeholder:text-slate-400 outline-none transition focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20"
+      />
+    );
+  }
+
+  function sortHeader(
+    key: SortKey,
+    label: string,
+    align: "left" | "right",
+    filterKey: ColumnKey,
+    filterLabel: string,
+  ) {
     const active = sortKey === key;
     const ariaSort = active ? (sortDir === "asc" ? "ascending" : "descending") : "none";
     return (
-      <th
-        scope="col"
-        aria-sort={ariaSort}
-        title={title}
-        className={[
-          "whitespace-nowrap px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500",
-          align === "right" ? "text-right" : "text-left",
-        ].join(" ")}
-      >
-        <button
-          type="button"
-          onClick={() => toggleSort(key)}
-          className={[
-            "inline-flex items-center gap-1 rounded transition-colors hover:text-petrol-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-petrol-600",
-            align === "right" ? "flex-row-reverse" : "",
-            active ? "text-petrol-800" : "",
-          ].join(" ")}
-        >
-          <span>{label}</span>
-          <span
-            aria-hidden="true"
+      <th scope="col" aria-sort={ariaSort} className={headerCellClass}>
+        <div className={align === "right" ? "flex justify-end" : "flex justify-start"}>
+          <button
+            type="button"
+            onClick={() => toggleSort(key)}
             className={[
-              "text-xs leading-none",
-              active ? "text-petrol-600" : "text-slate-300",
+              "inline-flex items-center gap-1 rounded transition-colors hover:text-petrol-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-petrol-600",
+              active ? "text-petrol-800" : "",
             ].join(" ")}
           >
-            {active ? (sortDir === "asc" ? "↑" : "↓") : "↕"}
-          </span>
-        </button>
+            <span>{label}</span>
+            <span
+              aria-hidden="true"
+              className={[
+                "text-xs leading-none",
+                active ? "text-petrol-600" : "text-slate-300",
+              ].join(" ")}
+            >
+              {active ? (sortDir === "asc" ? "↑" : "↓") : "↕"}
+            </span>
+          </button>
+        </div>
+        {columnSearchInput(filterKey, filterLabel)}
+      </th>
+    );
+  }
+
+  function plainHeader(
+    label: string,
+    align: "left" | "right",
+    filterKey: ColumnKey,
+    filterLabel: string,
+  ) {
+    return (
+      <th scope="col" className={headerCellClass}>
+        <div className={align === "right" ? "flex justify-end" : "flex justify-start"}>
+          <span className="inline-block py-1">{label}</span>
+        </div>
+        {columnSearchInput(filterKey, filterLabel)}
       </th>
     );
   }
@@ -198,8 +378,9 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
             <h2 id="macro-table-title" className="text-base font-bold tracking-tight text-petrol-900 sm:text-lg">
               Macromedidores
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-              Clique em um medidor para abrir os gráficos de vazão, volume e as médias.
+            <p className="mt-0.5 max-w-2xl text-xs text-slate-500 sm:text-sm">
+              Clique em um medidor para abrir os gráficos. Filtre por localidade e situação, use a
+              busca geral ou a busca de cada coluna e ordene como preferir.
             </p>
           </div>
 
@@ -255,6 +436,75 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
           </div>
         </div>
 
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+          <label className="flex min-w-0 flex-1 flex-col gap-1 sm:max-w-[320px]">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Localidade
+            </span>
+            <select
+              value={localityFilter}
+              onChange={(event) => setLocalityFilter(event.target.value)}
+              aria-label="Filtrar por localidade"
+              className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm text-slate-800 outline-none transition focus:border-cyan-500 focus:bg-white focus:ring-2 focus:ring-cyan-500/20"
+            >
+              <option value="all">Todas as localidades ({rows.length})</option>
+              {localityOptions.map((option) => (
+                <option key={option.locality} value={option.locality}>
+                  {option.locality} ({option.count})
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Ordenar por
+            </span>
+            <div className="flex gap-2">
+              <label htmlFor="macro-sort" className="sr-only">
+                Ordenar os medidores por
+              </label>
+              <select
+                id="macro-sort"
+                value={sortKey}
+                onChange={(event) => handleSortKeyChange(event.target.value as SortKey)}
+                className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm text-slate-800 outline-none transition focus:border-cyan-500 focus:bg-white focus:ring-2 focus:ring-cyan-500/20"
+              >
+                {SORT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={toggleSortDirection}
+                title="Inverter direção da ordenação"
+                aria-label={`Inverter direção da ordenação (${directionLabel(sortKey, sortDir)})`}
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-petrol-800 transition hover:border-cyan-300 hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-petrol-600"
+              >
+                <svg
+                  aria-hidden="true"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M8 4v16" />
+                  <path d="m4 8 4-4 4 4" />
+                  <path d="M16 20V4" />
+                  <path d="m12 16 4 4 4-4" />
+                </svg>
+                <span>{directionLabel(sortKey, sortDir)}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
         <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div
             role="group"
@@ -290,47 +540,56 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
             })}
           </div>
 
-          <p className="text-xs text-slate-500" aria-live="polite">
-            Exibindo <strong className="font-semibold text-slate-700">{visibleRows.length}</strong> de{" "}
-            <strong className="font-semibold text-slate-700">{rows.length}</strong> medidores
-          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 lg:justify-end">
+            {hasActiveFilters ? (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-petrol-700 underline-offset-4 transition hover:bg-slate-100 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-petrol-600"
+              >
+                Limpar filtros
+              </button>
+            ) : null}
+            <p className="text-xs text-slate-500" aria-live="polite">
+              Exibindo <strong className="font-semibold text-slate-700">{visibleRows.length}</strong> de{" "}
+              <strong className="font-semibold text-slate-700">{rows.length}</strong> medidores
+            </p>
+          </div>
         </div>
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1380px] border-collapse text-left text-sm">
+        <table className="w-full min-w-[1560px] border-collapse text-left text-sm">
           <thead className="bg-slate-50/80">
             <tr>
-              {sortHeader("name", "Nome - Device", "left")}
-              <th
-                scope="col"
-                className="whitespace-nowrap px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500"
-              >
-                Referência
-              </th>
-              {sortHeader("m3h", "Vazão (m³/h)", "right")}
-              {sortHeader("lps", "Vazão (l/s)", "right")}
-              {sortHeader("mean_lps", "Média vazão 7d (l/s)", "right")}
-              {sortHeader("mean_volume", "Média volume diária 7d (m³)", "right")}
-              {sortHeader("last_com", "Última Comunicação", "left")}
-              <th
-                scope="col"
-                className="whitespace-nowrap px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500"
-              >
-                Situação
-              </th>
-              <th
-                scope="col"
-                className="whitespace-nowrap px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500"
-              >
-                Dashboard
-              </th>
+              {sortHeader("name", "Nome - Device", "left", "name", "Buscar por nome, código ou ponto")}
+              {sortHeader("locality", "Localidade", "left", "locality", "Buscar por localidade")}
+              {sortHeader("ref", "Referência", "left", "ref", "Buscar por referência")}
+              {sortHeader("m3h", "Vazão (m³/h)", "right", "m3h", "Buscar por vazão em m³/h")}
+              {sortHeader("lps", "Vazão (l/s)", "right", "lps", "Buscar por vazão em l/s")}
+              {sortHeader(
+                "mean_lps",
+                "Média vazão 7d (l/s)",
+                "right",
+                "mean_lps",
+                "Buscar por média de vazão dos últimos 7 dias",
+              )}
+              {sortHeader(
+                "mean_volume",
+                "Média volume diária 7d (m³)",
+                "right",
+                "mean_volume",
+                "Buscar por média de volume diária dos últimos 7 dias",
+              )}
+              {sortHeader("last_com", "Última Comunicação", "left", "last_com", "Buscar por última comunicação")}
+              {plainHeader("Situação", "left", "comm", "Buscar por situação de comunicação")}
+              {plainHeader("Dashboard", "right", "dashboard", "Buscar por link do dashboard")}
             </tr>
           </thead>
           <tbody>
             {visibleRows.length === 0 ? (
               <tr>
-                <td colSpan={9} className="px-4 py-14 text-center">
+                <td colSpan={10} className="px-4 py-14 text-center">
                   <p className="text-sm font-semibold text-slate-700">
                     {rows.length === 0
                       ? "Nenhum medidor encontrado no banco."
@@ -398,6 +657,12 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
                         ) : null}
                       </div>
                       <p className="mt-0.5 font-mono text-[10px] text-slate-400">{row.device_id}</p>
+                    </td>
+
+                    <td className="px-4 py-3.5">
+                      <span className="block max-w-[170px] text-xs font-medium leading-snug text-slate-700">
+                        {row.locality}
+                      </span>
                     </td>
 
                     <td className="px-4 py-3.5">
@@ -494,13 +759,22 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
         </table>
       </div>
 
-      <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-3.5 text-xs leading-relaxed text-slate-500 sm:px-6">
-        <strong className="font-semibold text-slate-600">Como os valores são calculados:</strong>{" "}
-        <code className="font-mono text-[0.92em] text-slate-600">flow_rate.value</code> é sempre m³/h
-        (o rótulo de unidade da fonte é inconsistente em parte dos registros); l/s = m³/h ÷ 3,6. A{" "}
-        <em>Média vazão 7d (l/s)</em> é a média de 7 dias da fonte convertida para l/s (valor ÷ 3,6) e a{" "}
-        <em>Média volume diária 7d</em> é o volume médio diário em m³. “—” indica valor ausente na
-        fonte. Horários em America/Sao_Paulo.
+      <div className="space-y-1.5 border-t border-slate-100 bg-slate-50/60 px-4 py-3.5 text-xs leading-relaxed text-slate-500 sm:px-6">
+        <p>
+          <strong className="font-semibold text-slate-600">Filtros e ordenação:</strong> a busca geral
+          pesquisa em todas as colunas (ID, código, referência, ponto, device_id e localidade) e se
+          combina com o filtro de localidade, com os chips de situação e com a busca individual de
+          cada coluna. A ordenação inicial é da maior para a menor vazão (m³/h); clique nos títulos ou
+          use “Ordenar por” para mudar.
+        </p>
+        <p>
+          <strong className="font-semibold text-slate-600">Como os valores são calculados:</strong>{" "}
+          <code className="font-mono text-[0.92em] text-slate-600">flow_rate.value</code> é sempre m³/h
+          (o rótulo de unidade da fonte é inconsistente em parte dos registros); l/s = m³/h ÷ 3,6. A{" "}
+          <em>Média vazão 7d (l/s)</em> é a média de 7 dias da fonte convertida para l/s (valor ÷ 3,6) e a{" "}
+          <em>Média volume diária 7d</em> é o volume médio diário em m³. “—” indica valor ausente na
+          fonte. Horários em America/Sao_Paulo.
+        </p>
       </div>
     </section>
   );

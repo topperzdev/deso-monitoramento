@@ -113,6 +113,7 @@ export interface MacroTableRow {
   device_name: string;
   display_name: string;
   ref: string;
+  locality: string;
   point_name: string;
   flow_lps: number | null;
   flow_m3h: number | null;

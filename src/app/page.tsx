@@ -12,6 +12,7 @@ import {
   lastCommPresentation,
   truncateText,
 } from "@/lib/format";
+import { deriveLocality } from "@/lib/locality";
 import type { CommLevel, MacroTableRow } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -83,6 +84,7 @@ export default async function HomePage() {
     const geoBadgeVisible = device.geo_status === "adjusted" || device.geo_status === "missing";
     const lastTs = device.last_com_at ? Date.parse(device.last_com_at) : Number.NaN;
     const pointName = device.point_name?.trim() || "";
+    const locality = deriveLocality(device.ref, deviceName);
     const meanLps = device.mean_raw !== null ? device.mean_raw / 3.6 : null;
     const lastComAbs = device.last_com_at
       ? formatDateTime(device.last_com_at)
@@ -100,6 +102,7 @@ export default async function HomePage() {
       device_name: deviceName,
       display_name: pointName ? `${deviceName} - ${pointName}` : deviceName,
       ref: device.ref?.trim() || "—",
+      locality,
       point_name: pointName,
       flow_lps: device.flow_rate_lps,
       flow_m3h: device.flow_rate_m3h,
@@ -133,6 +136,7 @@ export default async function HomePage() {
         device.point_name,
         device.ref2,
         device.device_id,
+        locality,
       ]
         .filter(Boolean)
         .join(" "),
