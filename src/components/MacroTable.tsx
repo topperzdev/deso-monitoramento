@@ -42,6 +42,34 @@ function normalizeSearch(value: string): string {
     .trim();
 }
 
+/**
+ * Quebra a busca em tokens e aplica as regras de "como as pessoas pesquisam":
+ * - "ID 130" e "ID130" são tratados como "130" (o prefixo "ID" é um rótulo comum
+ *   nas referências e não deve excluir medidores onde o número aparece no código,
+ *   no nome do ponto ou no device_id — ex.: EPMSE167 / Macro_FTP_281303).
+ * - Pontuação isolada ("-", ",", ";") é descartada.
+ * - Se a busca for só "id", mantém o token para filtrar referências com "ID".
+ */
+export function tokenizeSearch(query: string): string[] {
+  const raw = normalizeSearch(query)
+    .split(/\s+/)
+    .map((token) => token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""))
+    .filter(Boolean);
+
+  const expanded: string[] = [];
+  for (const token of raw) {
+    const glued = /^id[:.-]?(\d+)$/.exec(token);
+    if (glued) {
+      expanded.push(glued[1]);
+    } else {
+      expanded.push(token);
+    }
+  }
+
+  const withoutId = expanded.filter((token) => token !== "id");
+  return withoutId.length > 0 ? withoutId : expanded;
+}
+
 function emptyLast(a: number | null, b: number | null, dir: SortDir): number {
   if (a === null && b === null) return 0;
   if (a === null) return 1; // nulos sempre ao final, independentemente da direção
@@ -68,7 +96,7 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
   }, [rows]);
 
   const visibleRows = useMemo(() => {
-    const tokens = normalizeSearch(search).split(/\s+/).filter(Boolean);
+    const tokens = tokenizeSearch(search);
 
     const filtered = rows.filter((row) => {
       if (filter !== "all" && row.comm !== filter) return false;
@@ -177,7 +205,7 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
 
           <div className="relative w-full lg:w-80">
             <label htmlFor="macro-search" className="sr-only">
-              Buscar medidor por código, referência ou ponto
+              Buscar medidor por ID, código, referência ou ponto
             </label>
             <svg
               aria-hidden="true"
@@ -199,7 +227,7 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Buscar código, referência ou ponto…"
+              placeholder="Buscar por ID, código, referência ou ponto…"
               autoComplete="off"
               className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-9 text-sm text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-cyan-500 focus:bg-white focus:ring-2 focus:ring-cyan-500/20"
             />
