@@ -48,6 +48,18 @@ const items: NavItem[] = [
     ),
   },
   {
+    href: "/metas",
+    label: "Metas",
+    isActive: (pathname) => pathname === "/metas" || pathname.startsWith("/metas/"),
+    icon: (
+      <svg {...ICON_PROPS}>
+        <circle cx="12" cy="12" r="9" />
+        <circle cx="12" cy="12" r="5" />
+        <circle cx="12" cy="12" r="1" />
+      </svg>
+    ),
+  },
+  {
     href: "/mapa",
     label: "Mapa",
     isActive: (pathname) => pathname === "/mapa" || pathname.startsWith("/mapa/"),
@@ -92,7 +104,10 @@ export function NavLinks() {
   const pathname = usePathname() ?? "/";
 
   return (
-    <nav aria-label="Navegação principal" className="flex items-center gap-1 sm:gap-1.5">
+    <nav
+      aria-label="Navegação principal"
+      className="flex max-w-full flex-wrap items-center gap-1 sm:gap-1.5"
+    >
       {items.map((item) => {
         const active = item.isActive(pathname);
         return (

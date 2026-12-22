@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { DeviceNav } from "@/components/DeviceNav";
 import { FlowChart } from "@/components/FlowChart";
+import { IspMetaCard } from "@/components/IspMetaCard";
 import { MapaContextCard } from "@/components/MapaContextCard";
 import { SetupNotice } from "@/components/SetupNotice";
 import { VolumeChart } from "@/components/VolumeChart";
@@ -603,6 +604,8 @@ export default async function DevicePage({ params, searchParams }: PageProps) {
               </p>
             ) : null}
           </section>
+
+          <IspMetaCard refs={[device.ref, device.ref2]} />
 
           <MapaContextCard
             context={mapaContext}
