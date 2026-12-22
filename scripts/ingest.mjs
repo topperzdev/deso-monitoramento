@@ -127,7 +127,71 @@ async function supabaseRequest(method, path, { body, prefer } = {}) {
   }
 }
 
+async function supabaseSelect(path) {
+  const headers = {
+    apikey: SERVICE_KEY,
+    Authorization: `Bearer ${SERVICE_KEY}`,
+    Accept: "application/json",
+  };
+
+  let res;
+  try {
+    res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+      method: "GET",
+      headers,
+      signal: AbortSignal.timeout(30000),
+    });
+  } catch (error) {
+    throw new Error(`Supabase GET ${path.split("?")[0]}: ${describeError(error)}`);
+  }
+
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(
+      `Supabase GET ${path.split("?")[0]}: HTTP ${res.status}${detail ? ` — ${truncate(detail, 500)}` : ""}`,
+    );
+  }
+  return res.json();
+}
+
 let runStartedAt = new Date().toISOString();
+
+/**
+ * Corrige snapshots antigos gravados com a regra errada de unidade (flow_rate_unit='l/s'
+ * tratado como l/s de verdade). O valor bruto sempre foi m³/h; recalculamos m3h e lps.
+ * Idempotente: depois da primeira execução não encontra mais linhas divergentes.
+ */
+async function repairLegacySnapshots() {
+  const rows = await supabaseSelect(
+    "device_snapshots?select=id,flow_rate_raw,flow_rate_m3h,flow_rate_lps&flow_rate_unit=eq.l%2Fs&flow_rate_raw=not.is.null&order=id.asc&limit=5000",
+  );
+  if (!Array.isArray(rows) || rows.length === 0) return 0;
+
+  const round3 = (value) => Math.round((value + Number.EPSILON) * 1000) / 1000;
+  const pending = rows.filter((row) => {
+    const raw = Number(row.flow_rate_raw);
+    if (!Number.isFinite(raw)) return false;
+    const expectedLps = round3(raw / 3.6);
+    const m3hOk = row.flow_rate_m3h !== null && Math.abs(Number(row.flow_rate_m3h) - raw) <= 0.0005;
+    const lpsOk = row.flow_rate_lps !== null && Math.abs(Number(row.flow_rate_lps) - expectedLps) <= 0.0005;
+    return !m3hOk || !lpsOk;
+  });
+  if (pending.length === 0) return 0;
+
+  for (let i = 0; i < pending.length; i += 8) {
+    const chunk = pending.slice(i, i + 8);
+    await Promise.all(
+      chunk.map((row) => {
+        const raw = Number(row.flow_rate_raw);
+        return supabaseRequest("PATCH", `device_snapshots?id=eq.${row.id}`, {
+          body: { flow_rate_m3h: round3(raw), flow_rate_lps: round3(raw / 3.6) },
+          prefer: "return=minimal",
+        });
+      }),
+    );
+  }
+  return pending.length;
+}
 
 function logSummary(status, { devices, snapshots, pressure, pressureSnapshots, snapshotTime, error }) {
   const line = `${status} devices=${devices} snapshots=${snapshots} pressure=${pressure} pressure_snapshots=${pressureSnapshots} snapshot_time=${snapshotTime ?? "-"}`;
@@ -253,6 +317,17 @@ async function main() {
     body: deviceSnapshots,
     prefer: "resolution=ignore-duplicates,return=minimal",
   });
+
+  // 2b) Reparo único de snapshots antigos com unidade "l/s" gravados com a regra errada.
+  let repairedSnapshots = 0;
+  try {
+    repairedSnapshots = await repairLegacySnapshots();
+    if (repairedSnapshots > 0) {
+      console.log(`Reparados ${repairedSnapshots} snapshots com unidade l/s legada.`);
+    }
+  } catch (error) {
+    console.error(`Aviso: falha ao reparar snapshots legados: ${describeError(error)}`);
+  }
 
   // 3) Pressão (se disponível): estado atual + snapshots.
   let pressureCount = 0;

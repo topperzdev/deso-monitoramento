@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { SetupNotice } from "@/components/SetupNotice";
 import { loadPressurePoints } from "@/lib/data";
@@ -80,8 +81,12 @@ export default async function PressaoPage() {
                 point.last_com_raw ?? point.last_input_raw,
                 now,
               );
-              const markerColor = pressureMarkerColor(point.pressure_color, point.pressure_state);
+              const normalizedState = (point.pressure_state ?? "").trim().toLowerCase();
+              const markerColor = ["green", "yellow", "amber", "red"].includes(normalizedState)
+                ? pressureStateInfo(normalizedState).marker
+                : pressureMarkerColor(point.pressure_color, point.pressure_state);
               const name = point.name?.trim() || point.device_id;
+              const detailHref = `/pressao/${encodeURIComponent(point.device_id)}`;
               const hasLast = Boolean(point.last_com_at);
 
               return (
@@ -98,7 +103,12 @@ export default async function PressaoPage() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <h2 className="truncate text-lg font-bold tracking-tight text-petrol-900">
-                          {name}
+                          <Link
+                            href={detailHref}
+                            className="underline-offset-4 transition-colors hover:text-petrol-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-petrol-600"
+                          >
+                            {name}
+                          </Link>
                         </h2>
                         <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
                           {point.ref || "—"}
@@ -224,12 +234,22 @@ export default async function PressaoPage() {
                     </div>
 
                     <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+                      <Link
+                        href={detailHref}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-petrol-800 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-petrol-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-petrol-600"
+                      >
+                        Ver detalhes e gráficos
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M5 12h14" />
+                          <path d="m13 6 6 6-6 6" />
+                        </svg>
+                      </Link>
                       {point.link_dashboard ? (
                         <a
                           href={point.link_dashboard}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-petrol-800 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-petrol-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-petrol-600"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-petrol-800 transition-colors hover:border-cyan-300 hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-petrol-600"
                         >
                           Abrir no RUN Iguá
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -266,11 +286,11 @@ export default async function PressaoPage() {
 
           <p className="mt-5 px-1 text-xs leading-relaxed text-slate-500">
             <strong className="font-semibold text-slate-600">Sobre a fonte:</strong> o estado da
-            pressão (<span className="font-mono text-[0.95em]">pressureState</span>) e a cor do
-            marcador (<span className="font-mono text-[0.95em]">color</span>) vêm do mapa do RUN
-            Iguá; a comunicação usa{" "}
+            pressão (<span className="font-mono text-[0.95em]">pressureState</span>) define a cor do
+            marcador no mapa e dos pinos; a comunicação usa{" "}
             <span className="font-mono text-[0.95em]">com_status</span>. Pressão em metros de coluna
-            d’água (mca). Datas em America/Sao_Paulo.
+            d’água (mca). Clique em um ponto para ver a pressão instantânea e os gráficos. Datas em
+            America/Sao_Paulo.
           </p>
         </>
       )}

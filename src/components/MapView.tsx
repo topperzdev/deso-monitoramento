@@ -2,9 +2,10 @@
 
 import "leaflet/dist/leaflet.css";
 
+import L from "leaflet";
 import Link from "next/link";
 import { useEffect, type CSSProperties } from "react";
-import { CircleMarker, MapContainer, Popup, TileLayer, useMap } from "react-leaflet";
+import { CircleMarker, MapContainer, Marker, Popup, TileLayer, useMap } from "react-leaflet";
 
 import type { MapDevicePoint, MapPressurePoint } from "@/lib/types";
 
@@ -38,6 +39,44 @@ function toneFromMarkerColor(color: string): "green" | "amber" | "red" | "slate"
   return "slate";
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/**
+ * Pino colorido com o rótulo de pressão sempre visível (ex.: "5.3 mca"),
+ * âncora no centro do ponto colorido.
+ */
+function pressureIcon(color: string, label: string): L.DivIcon {
+  return L.divIcon({
+    className: "pressure-marker",
+    html: `<span class="pressure-pin" style="--pin-color:${escapeHtml(color)}"><span class="pressure-pin-dot"></span><span class="pressure-pin-label">${escapeHtml(label)}</span></span>`,
+    iconSize: [0, 0],
+    iconAnchor: [0, 0],
+    popupAnchor: [0, -12],
+  });
+}
+
+const DETAIL_LINK_STYLE: CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 6,
+  marginTop: 8,
+  marginRight: 6,
+  padding: "6px 10px",
+  borderRadius: 8,
+  backgroundColor: "#0b3b4d",
+  color: "#ffffff",
+  fontSize: 11,
+  fontWeight: 600,
+  textDecoration: "none",
+  lineHeight: 1.2,
+};
+
 const POPUP_LINK_STYLE: CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
@@ -45,8 +84,9 @@ const POPUP_LINK_STYLE: CSSProperties = {
   marginTop: 8,
   padding: "6px 10px",
   borderRadius: 8,
-  backgroundColor: "#0b3b4d",
-  color: "#ffffff",
+  border: "1px solid #cbd5e1",
+  backgroundColor: "#ffffff",
+  color: "#0b3b4d",
   fontSize: 11,
   fontWeight: 600,
   textDecoration: "none",
@@ -138,7 +178,7 @@ export function MapView({
                   </div>
                 </div>
 
-                <Link href={device.href} style={POPUP_LINK_STYLE}>
+                <Link href={device.href} style={DETAIL_LINK_STYLE}>
                   Ver detalhes do medidor
                 </Link>
               </div>
@@ -147,16 +187,11 @@ export function MapView({
         ))}
 
         {pressures.map((pressure) => (
-          <CircleMarker
+          <Marker
             key={`pressure-${pressure.device_id}`}
-            center={[pressure.latitude, pressure.longitude]}
-            radius={9.5}
-            pathOptions={{
-              color: "#ffffff",
-              weight: 2,
-              fillColor: pressure.marker_color,
-              fillOpacity: 0.9,
-            }}
+            position={[pressure.latitude, pressure.longitude]}
+            icon={pressureIcon(pressure.marker_color, pressure.pressure_short_label)}
+            zIndexOffset={500}
           >
             <Popup minWidth={220} maxWidth={270}>
               <div style={{ fontFamily: "inherit", color: "#1e293b" }}>
@@ -198,19 +233,24 @@ export function MapView({
                   </div>
                 </div>
 
-                {pressure.link_dashboard ? (
-                  <a
-                    href={pressure.link_dashboard}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={POPUP_LINK_STYLE}
-                  >
-                    Abrir no RUN Iguá
-                  </a>
-                ) : null}
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center" }}>
+                  <Link href={pressure.href} style={DETAIL_LINK_STYLE}>
+                    Ver detalhes
+                  </Link>
+                  {pressure.link_dashboard ? (
+                    <a
+                      href={pressure.link_dashboard}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={POPUP_LINK_STYLE}
+                    >
+                      Abrir no RUN Iguá
+                    </a>
+                  ) : null}
+                </div>
               </div>
             </Popup>
-          </CircleMarker>
+          </Marker>
         ))}
       </MapContainer>
 
@@ -258,7 +298,8 @@ export function MapView({
           ) : null}
         </ul>
         <p className="mt-2.5 border-t border-slate-100 pt-2 text-[10px] leading-snug text-slate-400">
-          Clique nos pontos para ver os detalhes. Medidores sem geo válida não aparecem.
+          Clique nos pontos para ver os detalhes. Medidores sem geo válida não aparecem. Pinos de
+          pressão mostram a leitura em mca.
         </p>
       </div>
     </div>

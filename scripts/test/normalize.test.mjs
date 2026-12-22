@@ -84,13 +84,16 @@ test("text: limpa espaços e trata vazio/null como null", () => {
   assert.equal(text("0"), "0");
 });
 
-test("normalizeFlow: l/s -> lps e m3/h (arredondado a 3 casas)", () => {
+test("normalizeFlow: valor é sempre m³/h, mesmo quando a fonte rotula l/s", () => {
+  // O rótulo de unidade da fonte é inconsistente; o valor numérico é sempre m³/h.
   const lps = normalizeFlow(1.67, "l/s");
-  assert.deepEqual(lps, { raw: 1.67, unit: "l/s", lps: 1.67, m3h: 6.012 });
+  assert.deepEqual(lps, { raw: 1.67, unit: "l/s", lps: 0.464, m3h: 1.67 });
 
   const zero = normalizeFlow(0, "l/s");
   assert.deepEqual(zero, { raw: 0, unit: "l/s", lps: 0, m3h: 0 });
   assert.notEqual(zero.lps, null);
+
+  assert.deepEqual(normalizeFlow(250, "l/s"), { raw: 250, unit: "l/s", lps: 69.444, m3h: 250 });
 });
 
 test("normalizeFlow: m3/h e m³/h -> m3h e lps", () => {
@@ -171,11 +174,11 @@ test("buildDevice: mapeia campos, ignora flow_rate_lps do metadata e normaliza e
   assert.equal(device.ref, "ID 186 - UD Campo Grande");
   assert.equal(device.point_name, "Ologger15290");
 
-  // 1.67 l/s = 6.012 m3/h; o metadata.flow_rate_lps (0.46) é ignorado.
+  // O valor 1.67 é sempre m³/h (0.464 l/s), mesmo com unit "l/s" no metadata.
   assert.equal(device.flow_rate_raw, 1.67);
   assert.equal(device.flow_rate_unit, "l/s");
-  assert.equal(device.flow_rate_lps, 1.67);
-  assert.equal(device.flow_rate_m3h, 6.012);
+  assert.equal(device.flow_rate_lps, 0.464);
+  assert.equal(device.flow_rate_m3h, 1.67);
   assert.equal(device.metadata.flow_rate_lps.value, 0.46);
 
   assert.equal(device.pressure_mca, -0.32);
@@ -266,8 +269,8 @@ test("buildDeviceSnapshot: só campos do snapshot, captured_at = source_time e s
   ]);
   assert.equal(snapshot.device_id, "dev-1");
   assert.equal(snapshot.captured_at, device.source_time);
-  assert.equal(snapshot.flow_rate_lps, 1.67);
-  assert.equal(snapshot.flow_rate_m3h, 6.012);
+  assert.equal(snapshot.flow_rate_lps, 0.464);
+  assert.equal(snapshot.flow_rate_m3h, 1.67);
   assert.equal(snapshot.first_seen_at, undefined);
   assert.equal(snapshot.updated_at, undefined);
 });

@@ -114,8 +114,12 @@ export function parseBrDate(value) {
 
 /**
  * Normaliza a vazão de metadata.flow_rate (valor + unidade originais).
- * Regras: l/s -> lps = v, m3h = v*3.6; m3/h ou m³/h -> m3h = v, lps = v/3.6.
- * O campo flow_rate_lps do metadata NÃO é usado (é inconsistente na fonte).
+ *
+ * Regra de negócio (validada contra o painel oficial RUN Iguá em 22/12/2026):
+ * `flow_rate.value` está SEMPRE em m³/h, mesmo quando a fonte rotula a unidade
+ * como "l/s" (rótulo incorreto em parte dos medidores). Portanto:
+ *   m3h = valor;  lps = valor / 3,6.
+ * O rótulo de unidade é preservado em `unit` apenas para auditoria.
  * Retorno: { raw, unit, m3h, lps }.
  */
 export function normalizeFlow(value, unit) {
@@ -130,15 +134,7 @@ export function normalizeFlow(value, unit) {
   }
 
   const normalizedUnit = rawUnit.toLowerCase().replace(/³/g, "3");
-  if (normalizedUnit === "l/s") {
-    return {
-      raw: rawValue,
-      unit: rawUnit,
-      m3h: round3(rawValue * 3.6),
-      lps: round3(rawValue),
-    };
-  }
-  if (normalizedUnit === "m3/h") {
+  if (normalizedUnit === "l/s" || normalizedUnit === "m3/h") {
     return {
       raw: rawValue,
       unit: rawUnit,

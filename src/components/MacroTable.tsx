@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import type { CommLevel, MacroTableRow } from "@/lib/types";
 
 type FilterValue = "all" | CommLevel;
-type SortKey = "name" | "lps" | "m3h" | "pressure" | "last_com";
+type SortKey = "name" | "lps" | "m3h" | "mean_lps" | "mean_volume" | "last_com";
 type SortDir = "asc" | "desc";
 
 const FILTERS: { value: FilterValue; label: string }[] = [
@@ -87,19 +87,22 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
         case "m3h":
           diff = emptyLast(a.flow_m3h, b.flow_m3h, sortDir);
           break;
-        case "pressure":
-          diff = emptyLast(a.pressure_mca, b.pressure_mca, sortDir);
+        case "mean_lps":
+          diff = emptyLast(a.mean_lps, b.mean_lps, sortDir);
+          break;
+        case "mean_volume":
+          diff = emptyLast(a.mean_volume_m3, b.mean_volume_m3, sortDir);
           break;
         case "last_com":
           diff = emptyLast(a.last_com_ts, b.last_com_ts, sortDir);
           break;
         case "name":
         default:
-          diff = collator.compare(a.device_name, b.device_name) * (sortDir === "asc" ? 1 : -1);
+          diff = collator.compare(a.display_name, b.display_name) * (sortDir === "asc" ? 1 : -1);
           break;
       }
       if (diff !== 0) return diff;
-      return collator.compare(a.device_name, b.device_name);
+      return collator.compare(a.display_name, b.display_name);
     });
 
     return sorted;
@@ -119,13 +122,14 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
     setFilter("all");
   }
 
-  function sortHeader(key: SortKey, label: string, align: "left" | "right") {
+  function sortHeader(key: SortKey, label: string, align: "left" | "right", title?: string) {
     const active = sortKey === key;
     const ariaSort = active ? (sortDir === "asc" ? "ascending" : "descending") : "none";
     return (
       <th
         scope="col"
         aria-sort={ariaSort}
+        title={title}
         className={[
           "whitespace-nowrap px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500",
           align === "right" ? "text-right" : "text-left",
@@ -167,7 +171,7 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
               Macromedidores
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-              Clique em um medidor para abrir o histórico de vazão e a meta.
+              Clique em um medidor para abrir os gráficos de vazão, volume e as médias.
             </p>
           </div>
 
@@ -266,32 +270,39 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[980px] border-collapse text-left text-sm">
+        <table className="w-full min-w-[1380px] border-collapse text-left text-sm">
           <thead className="bg-slate-50/80">
             <tr>
-              {sortHeader("name", "Medidor", "left")}
-              {sortHeader("lps", "Vazão (l/s)", "right")}
-              {sortHeader("m3h", "Vazão (m³/h)", "right")}
-              {sortHeader("pressure", "Pressão (mca)", "right")}
-              {sortHeader("last_com", "Última comunicação", "left")}
+              {sortHeader("name", "Nome - Device", "left")}
               <th
                 scope="col"
-                className="whitespace-nowrap px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500"
+                className="whitespace-nowrap px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500"
+              >
+                Referência
+              </th>
+              {sortHeader("m3h", "Vazão (m³/h)", "right")}
+              {sortHeader("lps", "Vazão (l/s)", "right")}
+              {sortHeader("mean_lps", "Média vazão 7d (l/s)", "right")}
+              {sortHeader("mean_volume", "Média volume diária 7d (m³)", "right")}
+              {sortHeader("last_com", "Última Comunicação", "left")}
+              <th
+                scope="col"
+                className="whitespace-nowrap px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500"
               >
                 Situação
               </th>
               <th
                 scope="col"
-                className="whitespace-nowrap px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500"
+                className="whitespace-nowrap px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500"
               >
-                Geo
+                Dashboard
               </th>
             </tr>
           </thead>
           <tbody>
             {visibleRows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-14 text-center">
+                <td colSpan={9} className="px-4 py-14 text-center">
                   <p className="text-sm font-semibold text-slate-700">
                     {rows.length === 0
                       ? "Nenhum medidor encontrado no banco."
@@ -336,64 +347,64 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
                     className="cursor-pointer border-t border-slate-100 align-top transition-colors hover:bg-cyan-50/50 focus-visible:bg-cyan-50/60 focus-visible:outline-none"
                   >
                     <td className="px-4 py-3.5">
-                      <Link
-                        href={row.href}
-                        onClick={(event) => event.stopPropagation()}
-                        className="font-semibold text-petrol-900 underline-offset-4 transition-colors hover:text-petrol-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-petrol-600"
-                      >
-                        {row.device_name}
-                      </Link>
-                      <p className="mt-0.5 max-w-[330px] text-xs leading-snug text-slate-500">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Link
+                          href={row.href}
+                          onClick={(event) => event.stopPropagation()}
+                          className="font-semibold text-petrol-900 underline-offset-4 transition-colors hover:text-petrol-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-petrol-600"
+                        >
+                          {row.display_name}
+                        </Link>
+                        {isAdjusted || isMissing ? (
+                          <span
+                            title={row.geo_title}
+                            className={[
+                              "inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset",
+                              isAdjusted
+                                ? "bg-amber-50 text-amber-800 ring-amber-600/25"
+                                : "bg-rose-50 text-rose-700 ring-rose-600/20",
+                            ].join(" ")}
+                          >
+                            {row.geo_label}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-0.5 font-mono text-[10px] text-slate-400">{row.device_id}</p>
+                    </td>
+
+                    <td className="px-4 py-3.5">
+                      <p className="max-w-[260px] text-xs leading-snug text-slate-600">
                         {row.ref || "—"}
                       </p>
-                      {row.point_name ? (
-                        <p className="mt-0.5 text-[11px] leading-snug text-slate-400">
-                          Ponto: {row.point_name}
-                        </p>
-                      ) : null}
                     </td>
 
                     <td className="whitespace-nowrap px-4 py-3.5 text-right tabular-nums">
                       <span
                         className={
-                          row.flow_lps === null
-                            ? "text-slate-400"
-                            : "font-medium text-slate-800"
-                        }
-                      >
-                        {row.flow_lps_label}
-                      </span>
-                    </td>
-
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right tabular-nums">
-                      <span
-                        className={
-                          row.flow_m3h === null
-                            ? "text-slate-400"
-                            : "font-medium text-slate-800"
+                          row.flow_m3h === null ? "text-slate-400" : "font-semibold text-slate-800"
                         }
                       >
                         {row.flow_m3h_label}
                       </span>
                     </td>
 
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right tabular-nums">
-                      <span
-                        className={
-                          row.pressure_mca === null
-                            ? "text-slate-400"
-                            : "font-medium text-slate-800"
-                        }
-                      >
-                        {row.pressure_label}
-                      </span>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-right tabular-nums text-slate-800">
+                      {row.flow_lps_label}
+                    </td>
+
+                    <td className="whitespace-nowrap px-4 py-3.5 text-right tabular-nums text-slate-700">
+                      {row.mean_lps_label}
+                    </td>
+
+                    <td className="whitespace-nowrap px-4 py-3.5 text-right tabular-nums text-slate-700">
+                      {row.mean_volume_label}
                     </td>
 
                     <td className="px-4 py-3.5">
                       <span
                         title={row.last_com_title}
                         className={[
-                          "whitespace-nowrap font-medium",
+                          "block whitespace-nowrap text-xs font-medium",
                           row.comm_note
                             ? "text-sky-700"
                             : row.last_com_ts === null
@@ -401,10 +412,15 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
                               : "text-slate-700",
                         ].join(" ")}
                       >
-                        {row.last_com_label}
+                        {row.last_com_abs_label}
                       </span>
+                      {row.last_com_ts !== null ? (
+                        <span className="mt-0.5 block whitespace-nowrap text-[11px] text-slate-400">
+                          {row.last_com_label}
+                        </span>
+                      ) : null}
                       {row.comm_note ? (
-                        <span className="mt-1 block whitespace-nowrap text-[11px] font-medium text-sky-700">
+                        <span className="mt-0.5 block whitespace-nowrap text-[11px] font-medium text-sky-700">
                           {row.comm_note}
                         </span>
                       ) : null}
@@ -423,26 +439,23 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
                       </span>
                     </td>
 
-                    <td className="px-4 py-3.5">
-                      {isAdjusted || isMissing ? (
-                        <span
-                          title={row.geo_title}
-                          className={[
-                            "inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset",
-                            isAdjusted
-                              ? "bg-amber-50 text-amber-800 ring-amber-600/25"
-                              : "bg-rose-50 text-rose-700 ring-rose-600/20",
-                          ].join(" ")}
+                    <td className="px-4 py-3.5 text-right">
+                      {row.dashboard_url ? (
+                        <a
+                          href={row.dashboard_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(event) => event.stopPropagation()}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-petrol-800 transition-colors hover:border-cyan-300 hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-petrol-600"
                         >
-                          {row.geo_label}
-                        </span>
+                          Abrir
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M7 17 17 7" />
+                            <path d="M8 7h9v9" />
+                          </svg>
+                        </a>
                       ) : (
-                        <span
-                          title={row.geo_title}
-                          className="text-[11px] font-semibold uppercase tracking-wide text-slate-400"
-                        >
-                          OK
-                        </span>
+                        <span className="text-xs text-slate-300">—</span>
                       )}
                     </td>
                   </tr>
@@ -454,10 +467,12 @@ export function MacroTable({ rows }: { rows: MacroTableRow[] }) {
       </div>
 
       <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-3.5 text-xs leading-relaxed text-slate-500 sm:px-6">
-        As vazões são normalizadas a partir de <code className="font-mono text-[0.92em] text-slate-600">flow_rate</code>{" "}
-        (valor + unidade originais; a fonte mistura l/s, m³/h e m3/h). O campo bruto{" "}
-        <code className="font-mono text-[0.92em] text-slate-600">flow_rate_lps</code> do metadata não é
-        utilizado. Valores ausentes aparecem como “—”. Datas em America/Sao_Paulo.
+        <strong className="font-semibold text-slate-600">Como os valores são calculados:</strong>{" "}
+        <code className="font-mono text-[0.92em] text-slate-600">flow_rate.value</code> é sempre m³/h
+        (o rótulo de unidade da fonte é inconsistente em parte dos registros); l/s = m³/h ÷ 3,6. A{" "}
+        <em>Média vazão 7d (l/s)</em> é a média de 7 dias da fonte convertida para l/s (valor ÷ 3,6) e a{" "}
+        <em>Média volume diária 7d</em> é o volume médio diário em m³. “—” indica valor ausente na
+        fonte. Horários em America/Sao_Paulo.
       </div>
     </section>
   );

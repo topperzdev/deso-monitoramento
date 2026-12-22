@@ -66,3 +66,43 @@ body {
   padding-top: 6px;
   padding-right: 8px;
 }
+
+/* Pinos de pressão no mapa: ponto colorido + rótulo sempre visível. */
+.pressure-marker {
+  background: transparent;
+  border: none;
+}
+
+.pressure-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transform: translate(-7px, -50%);
+  white-space: nowrap;
+}
+
+.pressure-pin-dot {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--pin-color, #64748b);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(8, 51, 68, 0.45);
+}
+
+.pressure-pin-label {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #083344;
+  background: rgba(255, 255, 255, 0.94);
+  padding: 1px 6px;
+  border-radius: 9999px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 6px rgba(8, 51, 68, 0.22);
+  font-variant-numeric: tabular-nums;
+}

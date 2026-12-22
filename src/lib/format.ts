@@ -54,6 +54,16 @@ export function formatAxisDateTime(ts: number): string {
   return `${get("day")}/${get("month")} ${get("hour")}:${get("minute")}`;
 }
 
+/** Rótulo de hora em America/Sao_Paulo: "22/12 07h". */
+export function formatHourLabel(ts: number): string {
+  const date = new Date(ts);
+  if (Number.isNaN(date.getTime())) return "";
+  const parts = axisFormatter.formatToParts(date);
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return `${get("day")}/${get("month")} ${get("hour")}h`;
+}
+
 /** Data de calendário (YYYY-MM-DD) em America/Sao_Paulo. */
 export function dateKeySaoPaulo(now: Date = new Date()): string {
   return dateKeyFormatter.format(now);

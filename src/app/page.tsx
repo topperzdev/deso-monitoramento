@@ -82,6 +82,13 @@ export default async function HomePage() {
     const geo = geoStatusInfo(device.geo_status);
     const geoBadgeVisible = device.geo_status === "adjusted" || device.geo_status === "missing";
     const lastTs = device.last_com_at ? Date.parse(device.last_com_at) : Number.NaN;
+    const pointName = device.point_name?.trim() || "";
+    const meanLps = device.mean_raw !== null ? device.mean_raw / 3.6 : null;
+    const lastComAbs = device.last_com_at
+      ? formatDateTime(device.last_com_at)
+      : device.last_com_raw && /nunca/i.test(device.last_com_raw)
+        ? "Nunca comunicou"
+        : "—";
 
     let geoTitle = geo.title;
     if (device.geo_status === "adjusted" && device.latitude_source !== null) {
@@ -91,15 +98,21 @@ export default async function HomePage() {
     return {
       device_id: device.device_id,
       device_name: deviceName,
+      display_name: pointName ? `${deviceName} - ${pointName}` : deviceName,
       ref: device.ref?.trim() || "—",
-      point_name: device.point_name?.trim() || "",
+      point_name: pointName,
       flow_lps: device.flow_rate_lps,
       flow_m3h: device.flow_rate_m3h,
+      mean_lps: meanLps,
+      mean_volume_m3: device.mean_volume_m3,
       pressure_mca: device.pressure_mca,
       flow_lps_label: formatNumber(device.flow_rate_lps, 2),
       flow_m3h_label: formatNumber(device.flow_rate_m3h, 2),
+      mean_lps_label: formatNumber(meanLps, 2),
+      mean_volume_label: formatNumber(device.mean_volume_m3, 2),
       pressure_label: formatNumber(device.pressure_mca, 2),
       last_com_label: last.label,
+      last_com_abs_label: lastComAbs,
       last_com_title: last.title,
       last_com_ts: Number.isFinite(lastTs) ? lastTs : null,
       comm: comm.level,
@@ -113,6 +126,7 @@ export default async function HomePage() {
       geo_label: geoBadgeVisible ? geo.label : null,
       geo_title: geoTitle,
       href: `/medidor/${encodeURIComponent(device.device_id)}`,
+      dashboard_url: device.link_dashboard?.trim() || null,
       search: [
         deviceName,
         device.ref,

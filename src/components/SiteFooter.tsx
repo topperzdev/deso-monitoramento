@@ -1,24 +1,18 @@
+import Image from "next/image";
+
 export function SiteFooter() {
   return (
     <footer className="mt-16 border-t border-white/10 bg-[#083344] text-cyan-50/80">
       <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 sm:px-6 md:grid-cols-[1.5fr_1fr] lg:px-8">
         <div>
           <div className="flex items-center gap-2 text-white">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-400/15 text-cyan-200 ring-1 ring-cyan-300/25">
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 3.2c3.2 3.7 6 6.9 6 10.3a6 6 0 0 1-12 0c0-3.4 2.8-6.6 6-10.3Z" />
-              </svg>
-            </span>
+            <Image
+              src="/deso-simbolo.png"
+              alt=""
+              width={28}
+              height={28}
+              className="h-7 w-auto"
+            />
             <span className="text-sm font-semibold tracking-tight">DESO · Monitoramento Iguá</span>
           </div>
           <p className="mt-3 text-sm font-medium text-cyan-100">

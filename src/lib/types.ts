@@ -111,15 +111,21 @@ export type LoadResult<T> =
 export interface MacroTableRow {
   device_id: string;
   device_name: string;
+  display_name: string;
   ref: string;
   point_name: string;
   flow_lps: number | null;
   flow_m3h: number | null;
+  mean_lps: number | null;
+  mean_volume_m3: number | null;
   pressure_mca: number | null;
   flow_lps_label: string;
   flow_m3h_label: string;
+  mean_lps_label: string;
+  mean_volume_label: string;
   pressure_label: string;
   last_com_label: string;
+  last_com_abs_label: string;
   last_com_title: string;
   last_com_ts: number | null;
   comm: CommLevel;
@@ -130,7 +136,15 @@ export interface MacroTableRow {
   geo_label: string | null;
   geo_title: string;
   href: string;
+  dashboard_url: string | null;
   search: string;
+}
+
+export type PeriodKey = "1d" | "3d" | "7d";
+
+export interface DeviceOption {
+  device_id: string;
+  label: string;
 }
 
 export interface FlowChartPoint {
@@ -149,10 +163,31 @@ export interface DeviceChartData {
   sourceLabel: string;
 }
 
+export interface HourlyVolumePoint {
+  ts: number;
+  label: string;
+  fullLabel: string;
+  volume_m3: number;
+  volumeLabel: string;
+}
+
+export interface DeviceMetrics {
+  volume_m3: number | null;
+  avg_m3h: number | null;
+  max_m3h: number | null;
+  min_m3h: number | null;
+  source: "official" | "computed" | "none";
+}
+
 export interface DeviceDetail {
   device: DeviceRow;
   goal: GoalRow | null;
   chart: DeviceChartData;
+  metrics: DeviceMetrics;
+  hourlyVolume: HourlyVolumePoint[];
+  hourlySource: "official" | "computed" | "none";
+  period: PeriodKey;
+  devices: DeviceOption[];
 }
 
 export interface MapDeviceDbRow {
@@ -165,6 +200,7 @@ export interface MapDeviceDbRow {
   geo_status: string;
   flow_rate_lps: number | null;
   flow_rate_m3h: number | null;
+  flow_rate_raw: number | null;
   pressure_mca: number | null;
 }
 
@@ -189,6 +225,7 @@ export interface MapPressurePoint {
   latitude: number;
   longitude: number;
   pressure_label: string;
+  pressure_short_label: string;
   min_label: string;
   pressure_state: string | null;
   pressure_color: string | null;
@@ -197,9 +234,29 @@ export interface MapPressurePoint {
   com_status: string | null;
   com_status_label: string;
   link_dashboard: string | null;
+  href: string;
 }
 
 export interface MapData {
   devices: MapDevicePoint[];
   pressures: MapPressurePoint[];
+}
+
+export interface PressureSeriesPoint {
+  ts: number;
+  value: number;
+  fullLabel: string;
+  valueLabel: string;
+}
+
+export interface PressureDetail {
+  point: PressurePointRow;
+  devices: DeviceOption[];
+  instantMca: number | null;
+  instantAt: string | null;
+  instantSource: "official" | "db";
+  pressureSeries: PressureSeriesPoint[];
+  movingAvgSeries: PressureSeriesPoint[];
+  seriesSource: "official" | "db";
+  seriesSourceLabel: string;
 }

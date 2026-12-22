@@ -2,9 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { DeviceNav } from "@/components/DeviceNav";
 import { FlowChart } from "@/components/FlowChart";
 import { SetupNotice } from "@/components/SetupNotice";
-import { loadDeviceDetail } from "@/lib/data";
+import { VolumeChart } from "@/components/VolumeChart";
+import { loadDeviceDetail, parsePeriod, PERIOD_OPTIONS } from "@/lib/data";
 import {
   commStatus,
   flowStatus,
@@ -16,9 +18,11 @@ import {
 } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 interface PageProps {
   params: Promise<{ deviceId: string }>;
+  searchParams: Promise<{ periodo?: string | string[] }>;
 }
 
 const COMM_STYLES = {
@@ -126,9 +130,12 @@ function ExternalLinkRow({
   );
 }
 
-export default async function DevicePage({ params }: PageProps) {
+export default async function DevicePage({ params, searchParams }: PageProps) {
   const { deviceId } = await params;
-  const result = await loadDeviceDetail(deviceId);
+  const sp = await searchParams;
+  const period = parsePeriod(sp.periodo);
+
+  const result = await loadDeviceDetail(deviceId, period);
 
   if (!result.ok) {
     return <SetupNotice reason={result.reason} detail={result.message} />;
@@ -137,10 +144,12 @@ export default async function DevicePage({ params }: PageProps) {
     notFound();
   }
 
-  const { device, goal, chart } = result.data;
+  const { device, goal, chart, metrics, hourlyVolume, hourlySource, devices } = result.data;
   const now = new Date();
 
   const deviceName = device.device_name?.trim() || "Sem código";
+  const pointName = device.point_name?.trim() || "";
+  const title = pointName ? `${deviceName} - ${pointName}` : deviceName;
   const comm = commStatus(device.last_com_at, now);
   const commStyle = COMM_STYLES[comm.level];
   const last = lastCommPresentation(device.last_com_at, device.last_com_raw, now);
@@ -154,14 +163,32 @@ export default async function DevicePage({ params }: PageProps) {
       ? "Sem leitura de flow_rate"
       : flowKind === "zero"
         ? "Zero na última leitura"
-        : "Normalizada de flow_rate";
+        : "Valor normalizado de flow_rate";
   const lastComAbs = device.last_com_at ? formatDateTime(device.last_com_at) : null;
 
   const hasFlow = flowLps !== null;
   const rawFlowLabel =
     device.flow_rate_raw !== null
-      ? `${formatNumber(device.flow_rate_raw, 3)} ${device.flow_rate_unit ?? ""}`.trim()
+      ? `${formatNumber(device.flow_rate_raw, 3)} m³/h${
+          device.flow_rate_unit && device.flow_rate_unit.trim().toLowerCase() !== "m³/h"
+            ? ` (rótulo da fonte: ${device.flow_rate_unit})`
+            : ""
+        }`
       : "—";
+
+  const periodLabel = PERIOD_OPTIONS.find((option) => option.key === period)?.label ?? "1 semana";
+  const kpiSourceLabel =
+    metrics.source === "official"
+      ? "Widget oficial RUN Iguá"
+      : metrics.source === "computed"
+        ? "Calculado das leituras do período"
+        : "Sem dados no período";
+  const hourlySourceLabel =
+    hourlySource === "official"
+      ? "Widget oficial RUN Iguá · agregação por hora"
+      : hourlySource === "computed"
+        ? "Calculado das leituras coletadas"
+        : "Sem dados no período";
 
   // ----- Meta (goals) -----
   const goalTarget = goal ? goal.target_value : null;
@@ -258,6 +285,7 @@ export default async function DevicePage({ params }: PageProps) {
     );
   }
 
+  const meanLps = device.mean_raw !== null ? device.mean_raw / 3.6 : null;
   const hasMetadataResume =
     device.mean_raw !== null ||
     device.mean_volume_m3 !== null ||
@@ -291,12 +319,9 @@ export default async function DevicePage({ params }: PageProps) {
               <p className="font-mono text-[11px] text-slate-400">{device.device_id}</p>
             </div>
             <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-petrol-900 sm:text-3xl">
-              {deviceName}
+              {title}
             </h1>
             <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{device.ref || "—"}</p>
-            {device.point_name ? (
-              <p className="mt-0.5 text-xs text-slate-500">Ponto: {device.point_name}</p>
-            ) : null}
 
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <span
@@ -323,7 +348,7 @@ export default async function DevicePage({ params }: PageProps) {
                     ? "bg-amber-50 text-amber-800 ring-amber-600/25"
                     : device.geo_status === "missing"
                       ? "bg-rose-50 text-rose-700 ring-rose-600/20"
-                      : "bg-slate-50 text-slate-600 ring-slate-500/15",
+                      : "bg-slate-50 text-slate-600 ring-1 ring-slate-500/15",
                 ].join(" ")}
               >
                 {geo.label}
@@ -356,7 +381,56 @@ export default async function DevicePage({ params }: PageProps) {
         </div>
       </header>
 
-      <section aria-label="Indicadores do medidor" className="mt-5 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      <DeviceNav devices={devices} deviceId={device.device_id} basePath="/medidor" period={period} />
+
+      <section aria-labelledby="period-kpis-title" className="mt-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="period-kpis-title" className="text-sm font-bold tracking-tight text-petrol-900">
+              Indicadores do período
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Período selecionado: <strong className="font-semibold text-slate-700">{periodLabel}</strong> ·{" "}
+              {kpiSourceLabel}
+            </p>
+          </div>
+          <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
+            {periodLabel}
+          </span>
+        </div>
+        <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard
+            label="Volume acumulado no período selecionado"
+            value={formatNumber(metrics.volume_m3, 2)}
+            unit={metrics.volume_m3 === null ? undefined : "m³"}
+            tone={metrics.volume_m3 === null ? "muted" : "default"}
+            hint={`${periodLabel} · ${kpiSourceLabel}`}
+          />
+          <StatCard
+            label="Vazão média do dia"
+            value={formatNumber(metrics.avg_m3h, 2)}
+            unit={metrics.avg_m3h === null ? undefined : "m³/h"}
+            tone={metrics.avg_m3h === null ? "muted" : "default"}
+            hint={kpiSourceLabel}
+          />
+          <StatCard
+            label="Vazão máxima do dia"
+            value={formatNumber(metrics.max_m3h, 2)}
+            unit={metrics.max_m3h === null ? undefined : "m³/h"}
+            tone={metrics.max_m3h === null ? "muted" : "default"}
+            hint={kpiSourceLabel}
+          />
+          <StatCard
+            label="Vazão mínima do dia"
+            value={formatNumber(metrics.min_m3h, 2)}
+            unit={metrics.min_m3h === null ? undefined : "m³/h"}
+            tone={metrics.min_m3h === null ? "muted" : "default"}
+            hint={kpiSourceLabel}
+          />
+        </div>
+      </section>
+
+      <section aria-label="Leitura atual do medidor" className="mt-5 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <StatCard
           label="Vazão (l/s)"
           value={formatNumber(flowLps, 2)}
@@ -369,13 +443,7 @@ export default async function DevicePage({ params }: PageProps) {
           value={formatNumber(flowM3h, 2)}
           unit={flowM3h === null ? undefined : "m³/h"}
           tone={flowKind === "missing" ? "muted" : "default"}
-          hint={
-            flowKind === "missing"
-              ? "Sem leitura de flow_rate"
-              : flowKind === "zero"
-                ? "Zero na última leitura"
-                : "Normalizada de flow_rate"
-          }
+          hint={flowKind === "missing" ? "Sem leitura de flow_rate" : "flow_rate.value (sempre m³/h)"}
         />
         <StatCard
           label="Pressão"
@@ -419,6 +487,15 @@ export default async function DevicePage({ params }: PageProps) {
 
       <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_330px] lg:items-start">
         <div className="flex min-w-0 flex-col gap-5">
+          <FlowChart
+            points={chart.points}
+            goalLps={goalTarget}
+            sourceLabel={chart.sourceLabel}
+            totalPoints={chart.totalPoints}
+          />
+
+          <VolumeChart points={hourlyVolume} sourceLabel={hourlySourceLabel} periodLabel={periodLabel} />
+
           <section
             aria-labelledby="goal-card-title"
             className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_18px_40px_-28px_rgba(8,51,68,0.35)]"
@@ -439,13 +516,6 @@ export default async function DevicePage({ params }: PageProps) {
             </div>
             {goalBody}
           </section>
-
-          <FlowChart
-            points={chart.points}
-            goalLps={goalTarget}
-            sourceLabel={chart.sourceLabel}
-            totalPoints={chart.totalPoints}
-          />
         </div>
 
         <aside className="flex flex-col gap-5">
@@ -475,12 +545,17 @@ export default async function DevicePage({ params }: PageProps) {
                 {rawFlowLabel}
               </InfoRow>
               {device.mean_raw !== null ? (
-                <InfoRow label="Média 7d (campo da fonte)">
-                  {formatNumber(device.mean_raw, 2)}
-                </InfoRow>
+                <>
+                  <InfoRow label="Média 7d (fonte)">
+                    {formatNumber(device.mean_raw, 2)} m³/h
+                  </InfoRow>
+                  <InfoRow label="Média vazão 7d (l/s)">
+                    {formatNumber(meanLps, 2)} l/s
+                  </InfoRow>
+                </>
               ) : null}
               {device.mean_volume_m3 !== null ? (
-                <InfoRow label="Média volume 7d">
+                <InfoRow label="Média volume diária 7d">
                   {formatNumber(device.mean_volume_m3, 2)} m³
                 </InfoRow>
               ) : null}
@@ -562,10 +637,12 @@ export default async function DevicePage({ params }: PageProps) {
           </section>
 
           <p className="px-1 text-[11px] leading-relaxed text-slate-400">
-            A vazão normalizada usa <span className="font-mono">flow_rate.value</span> +{" "}
-            <span className="font-mono">flow_rate.unit</span> (l/s ↔ m³/h). O campo{" "}
-            <span className="font-mono">flow_rate_lps</span> do metadata da fonte é ignorado por
-            ser inconsistente. Horários em America/Sao_Paulo.
+            A vazão normalizada usa <span className="font-mono">flow_rate.value</span> sempre como
+            m³/h (o rótulo de unidade da fonte é inconsistente em parte dos registros); l/s = m³/h ÷
+            3,6. Os KPIs e o volume horário vêm dos widgets do painel oficial RUN Iguá
+            (&ldquo;Macromedidores - Takeover points&rdquo;) para o período selecionado; se o painel
+            não responder, são calculados a partir da série de leituras. Horários em
+            America/Sao_Paulo.
           </p>
         </aside>
       </div>
