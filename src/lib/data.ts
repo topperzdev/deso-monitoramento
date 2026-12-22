@@ -166,6 +166,38 @@ export async function loadOverview(): Promise<LoadResult<OverviewData>> {
   }
 }
 
+/**
+ * Sugere um macromedidor padrão para abrir já com gráficos: prefere o medidor com vazão
+ * positiva e comunicação mais recente; se não houver, cai para o primeiro cadastrado.
+ */
+export async function loadDefaultDeviceId(): Promise<LoadResult<string | null>> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return missingEnv();
+
+  try {
+    const positive = await supabase
+      .from("devices")
+      .select("device_id")
+      .gt("flow_rate_raw", 0)
+      .order("last_com_at", { ascending: false, nullsFirst: false })
+      .limit(1)
+      .maybeSingle();
+    if (positive.error) throw new Error(positive.error.message);
+    if (positive.data?.device_id) return { ok: true, data: String(positive.data.device_id) };
+
+    const anyDevice = await supabase
+      .from("devices")
+      .select("device_id")
+      .order("device_name", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (anyDevice.error) throw new Error(anyDevice.error.message);
+    return { ok: true, data: anyDevice.data?.device_id ? String(anyDevice.data.device_id) : null };
+  } catch (error) {
+    return errorResult(error);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // TagoIO (widgets oficiais) com retentativa
 // ---------------------------------------------------------------------------

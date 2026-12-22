@@ -37,6 +37,17 @@ const items: NavItem[] = [
     ),
   },
   {
+    href: "/graficos",
+    label: "Gráficos",
+    isActive: (pathname) => pathname === "/graficos" || pathname.startsWith("/graficos/"),
+    icon: (
+      <svg {...ICON_PROPS}>
+        <path d="M3 3v18h18" />
+        <path d="m7 15 4-5 3 3 5-7" />
+      </svg>
+    ),
+  },
+  {
     href: "/mapa",
     label: "Mapa",
     isActive: (pathname) => pathname === "/mapa" || pathname.startsWith("/mapa/"),
